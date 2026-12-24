@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from datetime import date
 
 from igcleanup.driver.types import ProfileResult
 
@@ -22,6 +23,7 @@ class FakeDriver:
         self.images = dict(images or {})
         self.owner = owner
         self.following_warning = None
+        self.following_complete = True
         self.calls: list[tuple[str, str]] = []
         self.front_calls = 0
 
@@ -36,8 +38,9 @@ class FakeDriver:
         for pair in self.following:
             yield pair
 
-    async def inspect_profile(self, username: str) -> ProfileResult:
+    async def inspect_profile(self, username: str, stale_before: date = date.max) -> ProfileResult:
         self.calls.append(("inspect", username))
+        self.stale_before = stale_before
         scripted = self.profiles[username]
         if isinstance(scripted, list):
             scripted = scripted.pop(0)

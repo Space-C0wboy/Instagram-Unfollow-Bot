@@ -61,7 +61,8 @@ class ScanJob(BaseJob):
             self.accounts.upsert_following(batch)
         self.meta.delete("listing_incomplete")
         if self.refresh:
-            self.accounts.remove_not_in(listed)
+            if self.driver.following_complete:  # else absent does not mean unfollowed
+                self.accounts.remove_not_in(listed)
             cutoff = self.now() - timedelta(days=max(1, self.settings.rescan_after_days))
             self.accounts.mark_stale_pending(cutoff)
             self.meta.set("refresh_listed", str(self.job_id))
@@ -96,7 +97,7 @@ class ScanJob(BaseJob):
             if self.check_pause():
                 return
             try:
-                result = await self.driver.inspect_profile(username)
+                result = await self.driver.inspect_profile(username, stale_before=threshold)
             except PageLoadError:
                 load_errors += 1
                 if load_errors >= MAX_CONSECUTIVE_LOAD_ERRORS:

@@ -3,6 +3,7 @@ import contextlib
 import random
 import re
 from collections.abc import AsyncIterator
+from datetime import date
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -216,6 +217,7 @@ class PlaywrightDriver:
         idle = 0
         attempts = 0
         self.following_warning = None
+        self.following_complete = False
         try:
             while True:  # one scroll pass; repeated a couple of times if the list came up short
                 while idle < SCROLL_IDLE_ROUNDS:
@@ -259,10 +261,16 @@ class PlaywrightDriver:
             await self.page.keyboard.press("Escape")
 
         n = len(collected)
+        self.following_complete = n >= expected
         if n < 0.9 * expected:
             self.following_warning = f"Only {n} of {expected} accounts could be listed."
 
-    async def inspect_profile(self, username: str) -> ProfileResult:
+    async def _post_date(self, href: str) -> date:
+        await self._goto(urljoin(BASE, href))
+        return parse_post_datetime(await self.page.content())
+
+    async def inspect_profile(self, username: str, stale_before: date = date.max) -> ProfileResult:
+        """Read a profile. Pinned posts are only opened if the rest are older than `stale_before`."""
         state = await self._goto(f"{BASE}/{username}/")
         if state == "gone":
             return Gone()
@@ -271,20 +279,19 @@ class PlaywrightDriver:
             return NeverPosted(
                 profile_pic_url=header.profile_pic_url, display_name=header.display_name
             )
+        dates = []
         if header.first_unpinned_post_href is not None:
-            await self._goto(urljoin(BASE, header.first_unpinned_post_href))
-            last = parse_post_datetime(await self.page.content())
-        elif header.pinned_post_hrefs:
-            # Every visible post is pinned (small accounts): the newest pinned one is the newest post.
-            dates = []
+            dates.append(await self._post_date(header.first_unpinned_post_href))
+        # Pinned posts sit first on the grid whatever their age, so one may be the newest post.
+        # shortcut: skipped for active accounts to save page loads, so their saved date can be too
+        # old if the inactivity setting is lowered later; always open them if that matters.
+        if not dates or dates[0] < stale_before:
             for href in header.pinned_post_hrefs[:3]:
-                await self._goto(urljoin(BASE, href))
-                dates.append(parse_post_datetime(await self.page.content()))
-            last = max(dates)
-        else:
+                dates.append(await self._post_date(href))
+        if not dates:
             raise ParseError("Profile reports posts but no post tile found")
         return Posted(
-            last_post_date=last,
+            last_post_date=max(dates),
             post_count=header.post_count,
             profile_pic_url=header.profile_pic_url,
             display_name=header.display_name,

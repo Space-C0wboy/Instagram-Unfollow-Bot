@@ -37,7 +37,7 @@ someone who is not a power user: one window, a few big buttons, no terminal.
 
 | | |
 |---|---|
-| **Scan** | Lists everyone you follow and visits each profile to read the date of the newest post (pinned posts are skipped). Resumable: close the app any time and it carries on next launch. |
+| **Scan** | Lists everyone you follow and visits each profile to read the date of the newest post (pinned posts only count when they are the newest). Resumable: close the app any time and it carries on next launch. |
 | **Review** | Four groups with checkboxes, search, and check all / uncheck all: *Inactive for over a year* (ticked), *Has never posted* (unticked), *Account no longer exists* (ticked), *Couldn't check* (unticked). Click a username to open the real profile. |
 | **Keep list** | A **Keep** button on any row moves it into a *Keeping* group. Kept accounts are never unfollowed and survive rescans. |
 | **Unfollow** | Works through the ticked accounts at a safe pace and stops at the daily limit with "Done for today". Press *Continue* tomorrow. Pause, resume, or stop at any point. |
@@ -138,8 +138,8 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "0"      # the app looks for Chromium inside the
 .\build.ps1                              # tests, then PyInstaller, then dist\Instagram-Cleanup.zip
 ```
 
-The only code that touches Instagram is `src/igcleanup/driver/playwright_driver.py`, and it
-has no unit tests by design. After changing it or `selectors.py`, run the smoke script against
+The only code that touches Instagram is `src/igcleanup/driver/playwright_driver.py`. Its unit
+tests use a fake page, so they cannot prove that the real site still looks that way. After changing it or `selectors.py`, run the smoke script against
 a throwaway account before handing out a build:
 
 ```powershell

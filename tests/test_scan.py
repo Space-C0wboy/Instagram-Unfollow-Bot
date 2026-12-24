@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from igcleanup.driver.types import (
     Gone,
@@ -222,8 +222,6 @@ async def test_following_warning_is_kept_on_the_finished_scan():
 
 
 async def test_refresh_scan_keeps_recent_rows_and_rechecks_stale_ones():
-    from datetime import datetime
-
     conn = connect(":memory:")
     repo = AccountRepo(conn)
     now = datetime(2026, 9, 15, 12, 0)
@@ -360,3 +358,27 @@ async def test_listing_that_dies_partway_is_redone_on_resume():
     assert driver.calls.count(("list_following", "")) == 2
     assert len(statuses(conn)) == 250
     assert JobRepo(conn).get(job.job_id).state == "done"
+
+
+async def test_the_scan_tells_the_driver_which_dates_count_as_inactive():
+    conn = connect(":memory:")
+    driver = FakeDriver(following=[("a", "A")], profiles={"a": Gone()})
+    await scan_job(conn, driver).run()
+    assert driver.stale_before == date(2025, 9, 14)
+
+
+async def test_scan_again_keeps_saved_results_when_the_list_is_short():
+    conn = connect(":memory:")
+    repo = AccountRepo(conn)
+    repo.upsert_following([("listed", "L"), ("missing", "M")])
+    for u in ("listed", "missing"):
+        repo.set_result(u, status="inactive", checked_at=datetime.now())
+    driver = FakeDriver(following=[("listed", "L")])
+    driver.following_complete = False
+    row = JobRepo(conn).create("scan", total=2, source="refresh")
+    job = scan_job(conn, driver, job_id=row.id)
+    job.refresh = True
+    await job.run()
+    assert JobRepo(conn).get(row.id).state == "done"
+    assert repo.get("missing").status == "inactive"
+    assert repo.get("missing").selected is False  # the user's own choice is still there
