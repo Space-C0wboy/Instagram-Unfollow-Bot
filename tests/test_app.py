@@ -48,7 +48,7 @@ def client_factory(tmp_path):
     def _make(driver=None, logged_in=True):
         ctx = make_ctx(tmp_path, driver, logged_in)
         app = create_app(ctx)
-        return AsyncClient(transport=ASGITransport(app=app), base_url="http://t"), ctx
+        return AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1"), ctx
 
     return _make
 
@@ -252,6 +252,18 @@ async def test_cross_origin_post_is_forbidden(client_factory):
     assert r.json() == {"error": "forbidden"}
 
 
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/api/state"), ("GET", "/static/app.js"), ("POST", "/api/jobs/pause")],
+)
+async def test_rebound_host_is_refused(client_factory, method, path):
+    client, _ = client_factory()
+    assert (await client.request(method, path)).status_code == 200
+    # DNS rebinding: Origin and Host both name the attacker's domain, so they match each other.
+    evil = {"Host": "evil.example:5000", "Origin": "http://evil.example:5000"}
+    assert (await client.request(method, path, headers=evil)).status_code == 400
+
+
 async def test_scan_start_refuses_while_other_job_paused(client_factory):
     client, ctx = client_factory()
     job = JobRepo(ctx.conn).create("unfollow", total=1, started_at=NOW)
@@ -310,7 +322,7 @@ async def test_avatars_are_served(tmp_path):
     ctx.avatars_dir = tmp_path / "avatars"
     app = create_app(ctx)
     (ctx.avatars_dir / "someone.jpg").write_bytes(b"jpeg")
-    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://t")
+    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1")
     r = await client.get("/avatars/someone.jpg")
     assert r.status_code == 200 and r.content == b"jpeg"
 

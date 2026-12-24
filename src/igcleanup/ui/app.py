@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -139,6 +140,9 @@ def create_app(ctx: AppContext) -> FastAPI:
             if origin and urlsplit(origin).netloc != request.headers.get("host"):
                 return JSONResponse({"error": "forbidden"}, status_code=403)
         return await call_next(request)
+
+    # DNS rebinding makes Origin and Host agree on the attacker's domain, so pin Host itself.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
     def busy() -> JSONResponse:
         return JSONResponse({"error": "busy"}, status_code=409)

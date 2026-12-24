@@ -112,7 +112,8 @@ cadence is irregular, so the timing does not look mechanical. The exact ranges a
   runs resumable across restarts.
 - **The window is a local web page.** A FastAPI server on a random localhost port serves a
   single vanilla-JavaScript page, opened in an app-mode Chromium window with no address bar.
-  Progress streams over server-sent events. Only same-origin requests are accepted.
+  Progress streams over server-sent events. Only same-origin requests
+  addressed to `127.0.0.1` are accepted.
 - **Safety rails.** Refuses to run if a different Instagram account is logged in than the one
   it was set up for; refuses to start a second copy; pauses (rather than guessing) on rate
   limits, lost connections, expired logins, or unexpected page layouts, and resumes by itself
