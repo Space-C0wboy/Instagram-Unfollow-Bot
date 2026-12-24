@@ -521,3 +521,23 @@ async def test_summary_counts_only_what_is_left_of_that_run(client_factory):
     JobRepo(ctx.conn).update(job.id, state="paused", done=1)
     summary = (await client.get(f"/api/jobs/{job.id}/summary")).json()
     assert summary["remaining"] == 2
+
+
+def test_an_unfollow_can_only_be_started_from_the_review_screen():
+    static = Path(__file__).parent.parent / "src/igcleanup/ui/static"
+    uses = [
+        line
+        for line in (static / "app.js").read_text("utf-8").splitlines()
+        if "startUnfollow" in line
+    ]
+    assert uses == [
+        "async function startUnfollow() {",
+        '$("unfollow-selected").onclick = startUnfollow;',
+    ]
+    review = (
+        (static / "index.html")
+        .read_text("utf-8")
+        .split('data-view="review"')[1]
+        .split("</section>")[0]
+    )
+    assert 'id="unfollow-selected"' in review
