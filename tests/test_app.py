@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from igcleanup.driver.types import Gone, Posted
+from igcleanup.driver.types import ActionFailed, Gone, Posted
 from igcleanup.jobs.engine import MSG_LOGIN, JobRunner
 from igcleanup.jobs.progress import ProgressBus
 from igcleanup.settings import Settings, save_settings
@@ -541,3 +541,19 @@ def test_an_unfollow_can_only_be_started_from_the_review_screen():
         .split("</section>")[0]
     )
     assert 'id="unfollow-selected"' in review
+
+
+async def test_summary_counts_only_the_accounts_that_were_really_unfollowed(client_factory):
+    client, ctx = client_factory(
+        FakeDriver(unfollow_errors={"stuck": [ActionFailed("no"), ActionFailed("no")]})
+    )
+    repo = AccountRepo(ctx.conn)
+    repo.upsert_following([("fine", "F"), ("stuck", "S")])
+    for u in ("fine", "stuck"):
+        repo.set_result(u, status="inactive", last_post_date=date(2024, 1, 1), checked_at=NOW)
+    repo.apply_default_selection()
+    job_id = (await client.post("/api/unfollow/start")).json()["job_id"]
+    await ctx.runner.wait()
+    summary = (await client.get(f"/api/jobs/{job_id}/summary")).json()
+    assert (summary["state"], summary["done"], summary["total"]) == ("done", 2, 2)
+    assert summary["succeeded"] == 1

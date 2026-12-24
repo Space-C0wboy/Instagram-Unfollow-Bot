@@ -288,8 +288,7 @@ function renderProgress(job) {
   }
   const acting = job.type === "unfollow" || job.type === "restore";
   if (acting && job.state !== "done") {
-    const noun = job.type === "unfollow" ? "unfollowed" : "followed again";
-    text = `${fmt(job.done)} of ${fmt(job.total)} ${noun}, ${fmt(job.total - job.done)} remaining. `
+    text = `${fmt(job.done)} of ${fmt(job.total)} done, ${fmt(job.total - job.done)} remaining. `
       + `Today's limit: ${fmt(job.actions_today)} of ${fmt(job.daily_action_cap)} used (unfollows and follows count together).`;
   }
   $("progress-help").hidden = !acting;
@@ -320,6 +319,7 @@ async function showFinished(jobId, reason) {
   stats.innerHTML = "";
   buttons.innerHTML = "";
   const capped = reason === "cap";
+  const partial = s.type !== "scan" && s.succeeded < s.total;
   if (s.type === "scan") {
     $("finished-title").textContent = "Scan finished";
     $("finished-text").textContent = `Checked ${fmt(s.total)} accounts.` + (s.message ? ` ${s.message}` : "");
@@ -334,19 +334,25 @@ async function showFinished(jobId, reason) {
     const noun = s.type === "unfollow" ? "unfollowed" : "followed again";
     if (capped) {
       $("finished-title").textContent = "Done for today";
-      $("finished-text").textContent = `${fmt(s.done)} ${noun} so far, ${fmt(s.remaining)} to go. Come back tomorrow and press Continue.`;
+      $("finished-text").textContent = `${fmt(s.succeeded)} ${noun} so far, ${fmt(s.remaining)} to go. Come back tomorrow and press Continue.`;
+    } else if (partial) {
+      $("finished-title").textContent = s.type === "unfollow" ? "Unfollowing finished" : "Restoring finished";
+      $("finished-text").textContent = s.type === "unfollow"
+        ? `${fmt(s.succeeded)} of ${fmt(s.total)} unfollowed. The rest did not work or were unticked. `
+          + `The ones that did not work are under "${GROUP_TITLES.error}" on the Review screen.`
+        : s.message;
     } else {
       $("finished-title").textContent = s.type === "unfollow" ? "All unfollowed" : "All followed again";
-      $("finished-text").textContent = `${fmt(s.done)} of ${fmt(s.total)} ${noun}.`;
+      $("finished-text").textContent = `${fmt(s.succeeded)} of ${fmt(s.total)} ${noun}.`;
     }
-    addStat(stats, s.done, noun);
+    addStat(stats, s.succeeded, noun);
     if (capped) addStat(stats, s.remaining, "still to go");
     addButton(buttons, "Home", refresh);
   }
   show("finished");
   if (capped) {
     mark.innerHTML = '<svg class="check" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45"/><path d="M30 52 L45 66 L72 36"/></svg>';
-  } else {
+  } else if (!partial) {
     confetti();
   }
 }
@@ -587,10 +593,10 @@ $("gear").onclick = async () => {
   show("settings");
 };
 
-// "unfollow-backup-2026-09-14-1830.csv" -> "Backup from 2026-09-14 at 18:30"
+// "unfollow-backup-2026-09-14-1830-2.csv" -> "Backup from 2026-09-14 at 18:30 (2)"
 function backupLabel(name) {
-  const m = /(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})/.exec(name);
-  return m ? `Backup from ${m[1]} at ${m[2]}:${m[3]}` : name;
+  const m = /(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(?:-(\d+))?/.exec(name);
+  return m ? `Backup from ${m[1]} at ${m[2]}:${m[3]}${m[4] ? ` (${m[4]})` : ""}` : name;
 }
 
 let restoreName = null;

@@ -99,3 +99,15 @@ def test_write_backup_escapes_formula_injection(tmp_path: Path):
 
     rows = read_backup(path)
     assert rows[0].display_name == '\'=HYPERLINK("x")'
+
+
+def test_two_runs_in_the_same_minute_keep_their_own_backups(tmp_path: Path):
+    now = datetime(2026, 9, 14, 18, 30)
+    write_backup(tmp_path, [_acct("first")], now=now)
+    write_backup(tmp_path, [_acct("second")], now=now)
+    newest_first = list_backups(tmp_path)
+    assert [p.name for p in newest_first] == [
+        "unfollow-backup-2026-09-14-1830-2.csv",
+        "unfollow-backup-2026-09-14-1830.csv",
+    ]
+    assert [read_backup(p)[0].username for p in newest_first] == ["second", "first"]
