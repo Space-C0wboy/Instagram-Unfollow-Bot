@@ -166,7 +166,7 @@ class AccountRepo:
     def targets(self) -> list[Account]:
         rows = self.conn.execute(
             "SELECT * FROM accounts WHERE selected = 1 AND unfollowed_at IS NULL "
-            "AND status != 'active' AND username NOT IN (SELECT username FROM kept) ORDER BY username"
+            "AND status NOT IN ('active', 'pending') AND username NOT IN (SELECT username FROM kept) ORDER BY username"
         ).fetchall()
         return [_row_to_account(r) for r in rows]
 
@@ -174,7 +174,7 @@ class AccountRepo:
         """Still ticked, not kept, not already unfollowed: re-checked right before each unfollow."""
         row = self.conn.execute(
             "SELECT 1 FROM accounts WHERE username = ? AND selected = 1 AND unfollowed_at IS NULL "
-            "AND status != 'active' AND username NOT IN (SELECT username FROM kept)",
+            "AND status NOT IN ('active', 'pending') AND username NOT IN (SELECT username FROM kept)",
             (username,),
         ).fetchone()
         return row is not None

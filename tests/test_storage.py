@@ -203,3 +203,14 @@ def test_stale_pending_remove_not_in_and_selection_since(conn):
     repo.keep("old", datetime(2026, 9, 15))
     repo.reset_all()
     assert repo.count() == 0 and repo.kept_usernames() == set()
+
+
+def test_unchecked_accounts_are_never_targets(conn):
+    repo = AccountRepo(conn)
+    repo.upsert_following([("a", "A")])
+    repo.set_result("a", status="inactive", checked_at=datetime(2026, 1, 1))
+    repo.apply_default_selection()
+    assert repo.is_target("a")
+    repo.set_pending("a")  # what "Scan again" does to an old result; its tick stays
+    assert repo.targets() == []
+    assert not repo.is_target("a")

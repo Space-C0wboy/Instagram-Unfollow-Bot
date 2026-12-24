@@ -491,3 +491,21 @@ async def test_settings_speed_and_quit(client_factory):
     assert (await client.post("/api/quit")).status_code == 200 and closed == [True]
     assert (await client.post("/api/open_terms")).status_code == 200
     assert ctx.driver.calls[-1][0] == "open_url"
+
+
+async def test_after_a_stopped_rescan_only_accounts_on_the_review_screen_are_unfollowed(
+    client_factory,
+):
+    client, ctx = client_factory()
+    repo = AccountRepo(ctx.conn)
+    repo.upsert_following([("hidden", "H"), ("shown", "S")])
+    for u in ("hidden", "shown"):
+        repo.set_result(u, status="inactive", last_post_date=date(2024, 1, 1), checked_at=NOW)
+    repo.apply_default_selection()
+    repo.set_pending("hidden")  # queued for a re-check that was stopped before it got there
+    groups = (await client.get("/api/review")).json()["groups"]
+    assert [a["username"] for rows in groups.values() for a in rows] == ["shown"]
+    assert (await client.get("/api/state")).json()["targets_remaining"] == 1
+    await client.post("/api/unfollow/start")
+    await ctx.runner.wait()
+    assert ctx.driver.calls == [("unfollow", "shown")]
