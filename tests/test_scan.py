@@ -67,7 +67,7 @@ async def test_full_scan_classifies_and_applies_default_selection():
     }
     j = JobRepo(conn).get(job.job_id)
     assert (j.state, j.done, j.total) == ("done", 4, 4)
-    assert {a.username for a in AccountRepo(conn).targets()} == {"gone", "old"}
+    assert {a.username for a in AccountRepo(conn).targets()} == {"old"}
     assert AccountRepo(conn).get("old").post_count == 5
 
 
@@ -264,7 +264,7 @@ async def test_refresh_scan_keeps_recent_rows_and_rechecks_stale_ones():
     assert repo.get("unfollowed_by_her") is None
     assert repo.get("recent").selected is False and repo.get("recent").status == "inactive"
     assert repo.get("stale").status == "inactive" and repo.get("stale").selected is True
-    assert repo.get("newbie").status == "gone" and repo.get("newbie").selected is True
+    assert repo.get("newbie").status == "gone" and repo.get("newbie").selected is False
     assert jobs.get(job_row.id).state == "done"
 
 
@@ -393,14 +393,15 @@ async def test_accounts_checked_before_a_pause_get_their_default_tick(stopped):
     names = ["a", "b", "c", "d", "e"]
     repo.upsert_following([(n, n) for n in names])
     repo.set_selected(["c", "d"], True)  # ticked after an earlier scan, now queued again
+    old = Posted(date(2024, 1, 1), 1, None)
     driver = FakeDriver(
         following=[(n, n) for n in names],
         profiles={
-            "a": Gone(),
-            "b": Gone(),
+            "a": old,
+            "b": old,
             "c": NeverPosted(profile_pic_url="p"),
             "d": ParseError(),
-            "e": [RateLimited(), Gone()],
+            "e": [RateLimited(), old],
         },
     )
     job = scan_job(conn, driver)

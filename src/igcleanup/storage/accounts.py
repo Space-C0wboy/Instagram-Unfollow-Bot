@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 PROFILE_URL = "https://www.instagram.com/{username}/"
-DEFAULT_SELECTED_STATUSES = ("inactive", "gone")
+# not "gone": Instagram shows no Following button for those, so an unfollow always fails
+DEFAULT_SELECTED_STATUSES = ("inactive",)
 
 
 @dataclass
@@ -114,7 +115,7 @@ class AccountRepo:
             )
 
     def apply_default_selection(self, username: str | None = None) -> None:
-        """Tick inactive/gone rows and untick the rest; with `username`, only that row, so ticks
+        """Tick inactive rows and untick the rest; with `username`, only that row, so ticks
         the user changed on other rows are left alone."""
         placeholders = ",".join("?" for _ in DEFAULT_SELECTED_STATUSES)
         where = " WHERE username = ?" if username is not None else ""

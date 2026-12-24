@@ -59,8 +59,8 @@ def test_default_selection_and_targets(conn):
     repo.set_result("c", status="gone", checked_at=ts)
     repo.set_result("d", status="error", checked_at=ts)
     repo.apply_default_selection()
-    assert {x.username for x in repo.targets()} == {"a", "c"}
-    repo.set_selected(["b"], True)
+    assert {x.username for x in repo.targets()} == {"a"}
+    repo.set_selected(["b", "c"], True)
     repo.set_selected(["a"], False)
     assert {x.username for x in repo.targets()} == {"b", "c"}
     repo.mark_unfollowed("c", datetime(2026, 1, 2))

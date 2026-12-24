@@ -8,7 +8,7 @@ const GROUP_TITLES = {
 const GROUP_HELP = {
   inactive: "Their newest post is older than your inactivity setting. Ticked by default.",
   never_posted: "Accounts with no posts at all, such as friends who only watch. Unticked by default so you decide.",
-  gone: "Instagram no longer shows this account: deleted or deactivated. Ticked by default.",
+  gone: "Instagram no longer shows this account: deleted or deactivated. Unticked by default: the tool cannot unfollow an account that has no page.",
   error: "The tool could not read this profile. Nothing is guessed; check it yourself before deciding.",
   kept: "Accounts you chose to keep. They are never unfollowed, even after a new scan.",
 };

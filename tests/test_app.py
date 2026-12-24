@@ -81,11 +81,12 @@ async def test_scan_start_runs_to_done_and_review_groups(client_factory):
     await ctx.runner.wait()
     state = (await client.get("/api/state")).json()
     assert state["latest_scan"]["state"] == "done"
-    assert state["targets_remaining"] == 2
+    assert state["targets_remaining"] == 1  # the gone one is not ticked
     review = (await client.get("/api/review")).json()
     assert [a["username"] for a in review["groups"]["inactive"]] == ["old"]
     assert [a["username"] for a in review["groups"]["gone"]] == ["gone"]
     assert review["groups"]["inactive"][0]["selected"] is True
+    assert review["groups"]["gone"][0]["selected"] is False
 
 
 async def test_scan_refused_when_not_logged_in(client_factory):
@@ -95,7 +96,8 @@ async def test_scan_refused_when_not_logged_in(client_factory):
 
 
 async def test_selection_and_unfollow_flow(client_factory, tmp_path):
-    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": Gone(), "b": Gone()})
+    old = Posted(date(2024, 1, 1), 1, None)
+    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": old, "b": old})
     client, ctx = client_factory(driver)
     await client.post("/api/scan/start", json={"rescan": False})
     await ctx.runner.wait()
@@ -107,7 +109,7 @@ async def test_selection_and_unfollow_flow(client_factory, tmp_path):
     await ctx.runner.wait()
     assert driver.calls[-1] == ("unfollow", "a")
     review = (await client.get("/api/review")).json()
-    assert [a["username"] for a in review["groups"]["gone"]] == ["b"]
+    assert [a["username"] for a in review["groups"]["inactive"]] == ["b"]
 
 
 async def test_unfollow_with_nothing_selected_is_400(client_factory):
@@ -314,14 +316,15 @@ async def test_avatars_are_served(tmp_path):
 
 
 async def test_keep_routes_and_review_group(client_factory):
-    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": Gone(), "b": Gone()})
+    old = Posted(date(2024, 1, 1), 1, None)
+    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": old, "b": old})
     client, ctx = client_factory(driver)
     await client.post("/api/scan/start", json={"rescan": False})
     await ctx.runner.wait()
     assert (await client.post("/api/keep", json={"username": "a", "kept": True})).status_code == 200
     review = (await client.get("/api/review")).json()
     assert [x["username"] for x in review["groups"]["kept"]] == ["a"]
-    assert [x["username"] for x in review["groups"]["gone"]] == ["b"]
+    assert [x["username"] for x in review["groups"]["inactive"]] == ["b"]
     assert (await client.get("/api/state")).json()["targets_remaining"] == 1
     assert (
         await client.post("/api/keep", json={"username": "a", "kept": "yes"})
