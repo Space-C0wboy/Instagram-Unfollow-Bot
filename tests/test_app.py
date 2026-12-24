@@ -558,6 +558,19 @@ def test_an_unfollow_can_only_be_started_from_the_review_screen():
     assert 'id="unfollow-selected"' in review
 
 
+def test_check_all_and_uncheck_all_act_only_on_the_rows_the_search_shows():
+    static = Path(__file__).parent.parent / "src/igcleanup/ui/static"
+    js = (static / "app.js").read_text("utf-8")
+    assert 'querySelectorAll(".row:not([hidden])")' in js
+    assert "const rows = shownRows(details);" in js
+    for button, value in (("restore-check-all", "true"), ("restore-uncheck-all", "false")):
+        assert (
+            f'$("{button}").onclick = () => tickRows(shownRows($("restore-rows")), {value});' in js
+        )
+    # .row is display:grid, which beats the hidden attribute unless this rule is there.
+    assert ".row[hidden] { display:none; }" in (static / "index.html").read_text("utf-8")
+
+
 async def test_summary_counts_only_the_accounts_that_were_really_unfollowed(client_factory):
     client, ctx = client_factory(
         FakeDriver(unfollow_errors={"stuck": [ActionFailed("no"), ActionFailed("no")]})

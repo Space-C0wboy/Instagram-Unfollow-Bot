@@ -443,10 +443,13 @@ async function openReview() {
   show("review");
 }
 // Only the rows the search box leaves on screen.
+const shownRows = (box) => [...box.querySelectorAll(".row:not([hidden])")];
+const tickRows = (rows, value) => rows.forEach((r) => r.querySelector("input[type=checkbox]").checked = value);
+
 async function setGroupSelection(details, value) {
-  const rows = [...details.querySelectorAll(".row:not([hidden])")];
+  const rows = shownRows(details);
   await api("POST", "/api/selection", { usernames: rows.map((r) => r.dataset.username), selected: value });
-  rows.forEach((r) => r.querySelector("input[type=checkbox]").checked = value);
+  tickRows(rows, value);
 }
 
 // `remote: false` keeps the checkbox local (used by the Restore screen); the Review
@@ -623,8 +626,8 @@ $("restore-search").oninput = () => {
   const q = $("restore-search").value.toLowerCase();
   $("restore-rows").querySelectorAll(".row").forEach((r) => r.hidden = q && !r.dataset.search.includes(q));
 };
-$("restore-check-all").onclick = () => $("restore-rows").querySelectorAll("input[type=checkbox]").forEach((c) => c.checked = true);
-$("restore-uncheck-all").onclick = () => $("restore-rows").querySelectorAll("input[type=checkbox]").forEach((c) => c.checked = false);
+$("restore-check-all").onclick = () => tickRows(shownRows($("restore-rows")), true);
+$("restore-uncheck-all").onclick = () => tickRows(shownRows($("restore-rows")), false);
 $("restore-back").onclick = () => { restoreName = null; $("gear").click(); };
 $("restore-selected").onclick = async () => {
   const usernames = Array.from($("restore-rows").querySelectorAll(".row"))
