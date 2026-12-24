@@ -71,7 +71,6 @@ class ScanJob(BaseJob):
 
     async def _run(self) -> None:
         await self.ensure_same_account()
-        started = self.now()
         already_listed = self.refresh and self.meta.get("refresh_listed") == str(self.job_id)
         if (
             self.accounts.count() == 0
@@ -108,6 +107,7 @@ class ScanJob(BaseJob):
                 load_errors = 0
                 parse_errors += 1
                 self.accounts.set_result(username, status="error", checked_at=self.now())
+                self.accounts.apply_default_selection(username)
                 self.log_action(f"checked @{username}: could not read the profile")
                 if parse_errors >= MAX_CONSECUTIVE_PARSE_ERRORS:
                     self.set_state("paused", message=MSG_LAYOUT, done=done + 1)
@@ -116,6 +116,9 @@ class ScanJob(BaseJob):
                 load_errors = parse_errors = 0
                 pic = await self._cache_avatar(username, getattr(result, "profile_pic_url", None))
                 self._record(username, result, threshold, pic)
+                # Ticked as it is checked, so a pause or a stop loses no ticks and the user's
+                # later changes stand.
+                self.accounts.apply_default_selection(username)
                 self.log_action(
                     f"checked @{username}: {self.accounts.get(username).status}"
                     + (
@@ -138,8 +141,6 @@ class ScanJob(BaseJob):
             )
             return
 
-        # Only rows checked in this run get their default tick; the user's earlier choices stand.
-        self.accounts.apply_default_selection(since=started)
         self.set_state(
             "done",
             done=self.accounts.count() - len(self.accounts.pending_usernames()),

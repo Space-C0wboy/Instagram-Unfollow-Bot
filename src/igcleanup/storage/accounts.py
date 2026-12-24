@@ -113,14 +113,14 @@ class AccountRepo:
                 [(int(selected), u) for u in usernames],
             )
 
-    def apply_default_selection(self, since: datetime | None = None) -> None:
-        """Tick inactive/gone rows and untick the rest; with `since`, only rows checked at or
-        after that moment, so ticks the user changed on older rows are left alone."""
+    def apply_default_selection(self, username: str | None = None) -> None:
+        """Tick inactive/gone rows and untick the rest; with `username`, only that row, so ticks
+        the user changed on other rows are left alone."""
         placeholders = ",".join("?" for _ in DEFAULT_SELECTED_STATUSES)
-        where = " WHERE checked_at >= ?" if since is not None else ""
+        where = " WHERE username = ?" if username is not None else ""
         params = (
-            (*DEFAULT_SELECTED_STATUSES, since.isoformat())
-            if since is not None
+            (*DEFAULT_SELECTED_STATUSES, username)
+            if username is not None
             else DEFAULT_SELECTED_STATUSES
         )
         with self.conn:

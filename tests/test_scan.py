@@ -1,5 +1,7 @@
 from datetime import date, datetime
 
+import pytest
+
 from igcleanup.driver.types import (
     Gone,
     LoggedOut,
@@ -382,3 +384,32 @@ async def test_scan_again_keeps_saved_results_when_the_list_is_short():
     assert JobRepo(conn).get(row.id).state == "done"
     assert repo.get("missing").status == "inactive"
     assert repo.get("missing").selected is False  # the user's own choice is still there
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["resume", "stop-then-continue"])
+async def test_accounts_checked_before_a_pause_get_their_default_tick(stopped):
+    conn = connect(":memory:")
+    repo = AccountRepo(conn)
+    names = ["a", "b", "c", "d", "e"]
+    repo.upsert_following([(n, n) for n in names])
+    repo.set_selected(["c", "d"], True)  # ticked after an earlier scan, now queued again
+    driver = FakeDriver(
+        following=[(n, n) for n in names],
+        profiles={
+            "a": Gone(),
+            "b": Gone(),
+            "c": NeverPosted(profile_pic_url="p"),
+            "d": ParseError(),
+            "e": [RateLimited(), Gone()],
+        },
+    )
+    job = scan_job(conn, driver)
+    await job.run()
+    assert JobRepo(conn).get(job.job_id).state == "paused"
+    repo.set_selected(["b"], False)  # the user's own choice during the pause
+
+    # "Stop this run" then "Continue scan" is a new job; Resume runs the same one again.
+    again = scan_job(conn, driver, job_id=None if stopped else job.job_id)
+    await again.run()
+    assert JobRepo(conn).get(again.job_id).state == "done"
+    assert {a.username for a in repo.all() if a.selected} == {"a", "e"}
