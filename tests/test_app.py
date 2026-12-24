@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from igcleanup.driver.types import Gone, Posted
+from igcleanup.driver.types import ActionFailed, Gone, Posted
 from igcleanup.jobs.engine import MSG_LOGIN, JobRunner
 from igcleanup.jobs.progress import ProgressBus
 from igcleanup.settings import Settings, save_settings
@@ -491,3 +491,69 @@ async def test_settings_speed_and_quit(client_factory):
     assert (await client.post("/api/quit")).status_code == 200 and closed == [True]
     assert (await client.post("/api/open_terms")).status_code == 200
     assert ctx.driver.calls[-1][0] == "open_url"
+
+
+async def test_after_a_stopped_rescan_only_accounts_on_the_review_screen_are_unfollowed(
+    client_factory,
+):
+    client, ctx = client_factory()
+    repo = AccountRepo(ctx.conn)
+    repo.upsert_following([("hidden", "H"), ("shown", "S")])
+    for u in ("hidden", "shown"):
+        repo.set_result(u, status="inactive", last_post_date=date(2024, 1, 1), checked_at=NOW)
+    repo.apply_default_selection()
+    repo.set_pending("hidden")  # queued for a re-check that was stopped before it got there
+    groups = (await client.get("/api/review")).json()["groups"]
+    assert [a["username"] for rows in groups.values() for a in rows] == ["shown"]
+    assert (await client.get("/api/state")).json()["targets_remaining"] == 1
+    await client.post("/api/unfollow/start")
+    await ctx.runner.wait()
+    assert ctx.driver.calls == [("unfollow", "shown")]
+
+
+async def test_summary_counts_only_what_is_left_of_that_run(client_factory):
+    client, ctx = client_factory()
+    repo = AccountRepo(ctx.conn)
+    repo.upsert_following([("late", "L")])
+    repo.set_result("late", status="inactive", checked_at=NOW)
+    repo.set_selected(["late"], True)  # ticked while the run below was paused
+    job = JobRepo(ctx.conn).create("unfollow", total=3, started_at=NOW)
+    JobRepo(ctx.conn).update(job.id, state="paused", done=1)
+    summary = (await client.get(f"/api/jobs/{job.id}/summary")).json()
+    assert summary["remaining"] == 2
+
+
+def test_an_unfollow_can_only_be_started_from_the_review_screen():
+    static = Path(__file__).parent.parent / "src/igcleanup/ui/static"
+    uses = [
+        line
+        for line in (static / "app.js").read_text("utf-8").splitlines()
+        if "startUnfollow" in line
+    ]
+    assert uses == [
+        "async function startUnfollow() {",
+        '$("unfollow-selected").onclick = startUnfollow;',
+    ]
+    review = (
+        (static / "index.html")
+        .read_text("utf-8")
+        .split('data-view="review"')[1]
+        .split("</section>")[0]
+    )
+    assert 'id="unfollow-selected"' in review
+
+
+async def test_summary_counts_only_the_accounts_that_were_really_unfollowed(client_factory):
+    client, ctx = client_factory(
+        FakeDriver(unfollow_errors={"stuck": [ActionFailed("no"), ActionFailed("no")]})
+    )
+    repo = AccountRepo(ctx.conn)
+    repo.upsert_following([("fine", "F"), ("stuck", "S")])
+    for u in ("fine", "stuck"):
+        repo.set_result(u, status="inactive", last_post_date=date(2024, 1, 1), checked_at=NOW)
+    repo.apply_default_selection()
+    job_id = (await client.post("/api/unfollow/start")).json()["job_id"]
+    await ctx.runner.wait()
+    summary = (await client.get(f"/api/jobs/{job_id}/summary")).json()
+    assert (summary["state"], summary["done"], summary["total"]) == ("done", 2, 2)
+    assert summary["succeeded"] == 1

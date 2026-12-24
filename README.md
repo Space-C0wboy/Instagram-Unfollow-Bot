@@ -37,10 +37,10 @@ someone who is not a power user: one window, a few big buttons, no terminal.
 
 | | |
 |---|---|
-| **Scan** | Lists everyone you follow and visits each profile to read the date of the newest post (pinned posts are skipped). Resumable: close the app any time and it carries on next launch. |
-| **Review** | Four groups with checkboxes, search, and check all / uncheck all: *Inactive for over a year* (ticked), *Has never posted* (unticked), *Account no longer exists* (ticked), *Couldn't check* (unticked). Click a username to open the real profile. |
+| **Scan** | Lists everyone you follow and visits each profile to read the date of the newest post (pinned posts only count when they are the newest). Resumable: close the app any time and it carries on next launch. |
+| **Review** | Four groups with checkboxes, search, and check all / uncheck all (only the rows your search shows): *Inactive for over a year* (ticked), *Has never posted* (unticked), *Account no longer exists* (ticked), *Couldn't check* (unticked). Click a username to open the real profile. |
 | **Keep list** | A **Keep** button on any row moves it into a *Keeping* group. Kept accounts are never unfollowed and survive rescans. |
-| **Unfollow** | Works through the ticked accounts at a safe pace and stops at the daily limit with "Done for today". Press *Continue* tomorrow. Pause, resume, or stop at any point. |
+| **Unfollow** | Works through the ticked accounts at a safe pace and stops at the daily limit with "Done for today". Press *Continue* tomorrow. Pause, resume, or stop at any point. Accounts you tick while a run is paused are not added to it; start another run for them. It also pauses by itself when Instagram blocks an action or three accounts in a row fail. |
 | **Backup and Restore** | Each run saves `backups/unfollow-backup-YYYY-MM-DD-HHMM.csv` (opens in Excel). *Settings, Restore from backup* lists them; pick one, tick who to follow again, and it re-follows at the same pace. |
 | **Incremental rescans** | *Scan again* keeps existing results and only re-checks accounts scanned more than N days ago (default 30), so a rescan takes minutes, not hours. |
 | **Speed presets** | Careful (default), Faster, Fastest. The real delays are shown, and anything but Careful comes with a warning. A change applies mid-run. |
@@ -138,8 +138,8 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "0"      # the app looks for Chromium inside the
 .\build.ps1                              # tests, then PyInstaller, then dist\Instagram-Cleanup.zip
 ```
 
-The only code that touches Instagram is `src/igcleanup/driver/playwright_driver.py`, and it
-has no unit tests by design. After changing it or `selectors.py`, run the smoke script against
+The only code that touches Instagram is `src/igcleanup/driver/playwright_driver.py`. Its unit
+tests use a fake page, so they cannot prove that the real site still looks that way. After changing it or `selectors.py`, run the smoke script against
 a throwaway account before handing out a build:
 
 ```powershell

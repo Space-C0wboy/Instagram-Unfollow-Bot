@@ -203,7 +203,6 @@ function renderHome() {
   note.textContent = "";
   const scan = state.latest_scan;
   const job = state.active_job;
-  const remaining = state.targets_remaining;
   const banner = $("home-banner");
   const failed = state.last_failed;
   const isNewer = failed && (!scan || failed.id > scan.id);
@@ -239,12 +238,11 @@ function renderHome() {
     }, false, true);
     note.textContent = job.message ? "" : `${what} is paused. Nothing happens until you press Resume.`;
     return;
-  } else if (scan && scan.state === "done" && remaining > 0 && state.account_count > 0) {
-    addButton(box, `Unfollow selected accounts (${fmt(remaining)})`, startUnfollow);
   }
   const checked = state.account_count - state.unchecked;
   if (scan && scan.state === "done" && state.unchecked === 0 && state.account_count > 0) {
-    addButton(box, "Review results", openReview, false, true);
+    // Unfollowing starts on the Review screen only, so nobody unfollows a list they have not seen.
+    addButton(box, "Review results", openReview, !job);
     addButton(box, "Scan again", () => startScan(true), false, true);
     if (!note.textContent) note.textContent = `Last scan checked ${fmt(state.account_count)} accounts.`;
   } else if (state.account_count > 0 && state.unchecked > 0) {
@@ -290,8 +288,7 @@ function renderProgress(job) {
   }
   const acting = job.type === "unfollow" || job.type === "restore";
   if (acting && job.state !== "done") {
-    const noun = job.type === "unfollow" ? "unfollowed" : "followed again";
-    text = `${fmt(job.done)} of ${fmt(job.total)} ${noun}, ${fmt(job.total - job.done)} remaining. `
+    text = `${fmt(job.done)} of ${fmt(job.total)} done, ${fmt(job.total - job.done)} remaining. `
       + `Today's limit: ${fmt(job.actions_today)} of ${fmt(job.daily_action_cap)} used (unfollows and follows count together).`;
   }
   $("progress-help").hidden = !acting;
@@ -322,6 +319,7 @@ async function showFinished(jobId, reason) {
   stats.innerHTML = "";
   buttons.innerHTML = "";
   const capped = reason === "cap";
+  const partial = s.type !== "scan" && s.succeeded < s.total;
   if (s.type === "scan") {
     $("finished-title").textContent = "Scan finished";
     $("finished-text").textContent = `Checked ${fmt(s.total)} accounts.` + (s.message ? ` ${s.message}` : "");
@@ -336,19 +334,25 @@ async function showFinished(jobId, reason) {
     const noun = s.type === "unfollow" ? "unfollowed" : "followed again";
     if (capped) {
       $("finished-title").textContent = "Done for today";
-      $("finished-text").textContent = `${fmt(s.done)} ${noun} so far, ${fmt(s.remaining)} to go. Come back tomorrow and press Continue.`;
+      $("finished-text").textContent = `${fmt(s.succeeded)} ${noun} so far, ${fmt(s.remaining)} to go. Come back tomorrow and press Continue.`;
+    } else if (partial) {
+      $("finished-title").textContent = s.type === "unfollow" ? "Unfollowing finished" : "Restoring finished";
+      $("finished-text").textContent = s.type === "unfollow"
+        ? `${fmt(s.succeeded)} of ${fmt(s.total)} unfollowed. The rest did not work or were unticked. `
+          + `The ones that did not work are under "${GROUP_TITLES.error}" on the Review screen.`
+        : s.message;
     } else {
       $("finished-title").textContent = s.type === "unfollow" ? "All unfollowed" : "All followed again";
-      $("finished-text").textContent = `${fmt(s.done)} of ${fmt(s.total)} ${noun}.`;
+      $("finished-text").textContent = `${fmt(s.succeeded)} of ${fmt(s.total)} ${noun}.`;
     }
-    addStat(stats, s.done, noun);
+    addStat(stats, s.succeeded, noun);
     if (capped) addStat(stats, s.remaining, "still to go");
     addButton(buttons, "Home", refresh);
   }
   show("finished");
   if (capped) {
     mark.innerHTML = '<svg class="check" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45"/><path d="M30 52 L45 66 L72 36"/></svg>';
-  } else {
+  } else if (!partial) {
     confetti();
   }
 }
@@ -407,7 +411,8 @@ async function openReview() {
     const rows = review.groups[key] || [];
     const details = document.createElement("details");
     details.className = "group";
-    details.open = key === "inactive";
+    // Scans tick some accounts by default: never leave those folded away.
+    details.open = key === "inactive" || (key !== "kept" && rows.some((a) => a.selected));
     const summary = document.createElement("summary");
     const label = document.createElement("span");
     label.textContent = `${titles[key]} (${fmt(rows.length)})`;
@@ -420,8 +425,8 @@ async function openReview() {
       const search = document.createElement("input"); search.type = "search"; search.placeholder = "Search";
       const all = document.createElement("button"); all.className = "small"; all.textContent = "Check all";
       const none = document.createElement("button"); none.className = "small"; none.textContent = "Uncheck all";
-      all.onclick = () => setGroupSelection(details, key, true);
-      none.onclick = () => setGroupSelection(details, key, false);
+      all.onclick = () => setGroupSelection(details, true);
+      none.onclick = () => setGroupSelection(details, false);
       search.oninput = () => {
         const q = search.value.toLowerCase();
         details.querySelectorAll(".row").forEach((r) => r.hidden = q && !r.dataset.search.includes(q));
@@ -437,10 +442,11 @@ async function openReview() {
   }
   show("review");
 }
-async function setGroupSelection(details, key, value) {
-  const usernames = (review.groups[key] || []).map((a) => a.username);
-  await api("POST", "/api/selection", { usernames, selected: value });
-  details.querySelectorAll("input[type=checkbox]").forEach((c) => c.checked = value);
+// Only the rows the search box leaves on screen.
+async function setGroupSelection(details, value) {
+  const rows = [...details.querySelectorAll(".row:not([hidden])")];
+  await api("POST", "/api/selection", { usernames: rows.map((r) => r.dataset.username), selected: value });
+  rows.forEach((r) => r.querySelector("input[type=checkbox]").checked = value);
 }
 
 // `remote: false` keeps the checkbox local (used by the Restore screen); the Review
@@ -587,10 +593,10 @@ $("gear").onclick = async () => {
   show("settings");
 };
 
-// "unfollow-backup-2026-09-14-1830.csv" -> "Backup from 2026-09-14 at 18:30"
+// "unfollow-backup-2026-09-14-1830-2.csv" -> "Backup from 2026-09-14 at 18:30 (2)"
 function backupLabel(name) {
-  const m = /(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})/.exec(name);
-  return m ? `Backup from ${m[1]} at ${m[2]}:${m[3]}` : name;
+  const m = /(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(?:-(\d+))?/.exec(name);
+  return m ? `Backup from ${m[1]} at ${m[2]}:${m[3]}${m[4] ? ` (${m[4]})` : ""}` : name;
 }
 
 let restoreName = null;

@@ -1,10 +1,17 @@
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from igcleanup.driver.types import Driver, LoggedOut, RateLimited
+from igcleanup.driver.types import (
+    ActionFailed,
+    Challenged,
+    Driver,
+    LoggedOut,
+    ParseError,
+    RateLimited,
+)
 from igcleanup.jobs.pacing import Pacer
 from igcleanup.jobs.progress import ProgressBus
 from igcleanup.settings import Settings
@@ -12,9 +19,20 @@ from igcleanup.storage.accounts import AccountRepo
 from igcleanup.storage.jobs import _UNSET, EventRepo, JobRepo
 from igcleanup.storage.meta import MetaRepo
 
+MAX_CONSECUTIVE_ACTION_FAILURES = 3
+
 MSG_LOGIN = "Please log in again."
 MSG_CONNECTION = "Check your connection, then press Resume."
 MSG_RATE_LIMITED = "Instagram asked us to slow down. Wait a few hours, then press Resume."
+MSG_CHALLENGED = (
+    "Instagram wants to check that it is really you. Follow the steps in the Instagram window, "
+    "wait a few hours, then press Resume."
+)
+MSG_ACTIONS_FAILING = (
+    "The last few accounts did not change when we tried, so we stopped. Instagram may be "
+    "limiting this account, or may have changed its layout. Wait a few hours, then press Resume; "
+    "if it keeps happening, this tool needs an update."
+)
 MSG_LAYOUT = (
     "Instagram may have changed its layout, or is temporarily limiting this account. "
     "Wait an hour and press Resume; if it keeps happening, this tool needs an update."
@@ -23,7 +41,15 @@ MSG_DONE_TODAY = "Done for today, come back tomorrow."
 
 
 JOB_LABELS = {"scan": "Scan", "unfollow": "Unfollowing", "restore": "Restoring"}
-NOTIFY_ON_PAUSE = (MSG_DONE_TODAY, MSG_LOGIN, MSG_RATE_LIMITED, MSG_CONNECTION, MSG_LAYOUT)
+NOTIFY_ON_PAUSE = (
+    MSG_DONE_TODAY,
+    MSG_LOGIN,
+    MSG_RATE_LIMITED,
+    MSG_CHALLENGED,
+    MSG_ACTIONS_FAILING,
+    MSG_CONNECTION,
+    MSG_LAYOUT,
+)
 
 
 def notification_text(job) -> str | None:
@@ -91,6 +117,7 @@ class BaseJob:
         self.events = EventRepo(conn)
         self.meta = MetaRepo(conn)
         self.stop_requested = False
+        self._last_attempt: datetime | None = None
         self.pacer.interrupt = lambda: self.stop_requested
 
     def log_action(self, text: str) -> None:
@@ -174,6 +201,26 @@ class BaseJob:
             return True
         return False
 
+    def seconds_since_last_action(self) -> float | None:
+        """Failed attempts count too, or a run of failures would go through without any wait."""
+        times = [t for t in (self.events.last_action_at(), self._last_attempt) if t is not None]
+        return max(0.0, (self.now() - max(times)).total_seconds()) if times else None
+
+    async def act_with_retry(
+        self, act: Callable[[], Awaitable[None]], still_wanted: Callable[[], bool] = lambda: True
+    ) -> bool | None:
+        """True if `act` worked, False if it failed twice, None if called off before the retry."""
+        for attempt in range(2):
+            if attempt:
+                await self.pacer.before_action()
+                if self.stop_requested or not still_wanted():
+                    return None
+            self._last_attempt = self.now()
+            with contextlib.suppress(ActionFailed, ParseError):
+                await act()
+                return True
+        return False
+
     async def run(self) -> None:
         job = self.jobs.get(self.job_id)
         self.log_action(
@@ -188,6 +235,10 @@ class BaseJob:
                 await self.driver.bring_to_front()
         except RateLimited:
             self.set_state("paused", message=MSG_RATE_LIMITED)
+        except Challenged:
+            self.set_state("paused", message=MSG_CHALLENGED)
+            with contextlib.suppress(Exception):
+                await self.driver.bring_to_front()
         except Exception as exc:  # noqa: BLE001 - the UI must show something
             self.set_state("failed", message=str(exc) or exc.__class__.__name__)
 

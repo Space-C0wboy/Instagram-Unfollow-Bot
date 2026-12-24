@@ -4,12 +4,13 @@ When Instagram changes its layout, this is the only file that should need editin
 """
 
 LOGIN_URL_MARKER = "/accounts/login"
+CHALLENGE_URL_MARKERS = ("instagram.com/challenge/", "instagram.com/accounts/suspended")
 LOGGED_IN_MARKER_ROLE = ("link", "Home")
 
 GONE_TEXT = "Sorry, this page isn't available."
 GONE_TITLE = "Page not found"
 GONE_TEXT_TAGS = ("span", "p", "h1", "h2", "h3")
-RATE_LIMIT_TEXTS = ("Try again later", "We restrict certain activity")
+RATE_LIMIT_TEXTS = ("Try again later", "We restrict certain activity", "Action Blocked")
 DIALOG = 'div[role="dialog"]'
 
 META_DESCRIPTION = 'meta[property="og:description"]'

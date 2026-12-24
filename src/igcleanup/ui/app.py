@@ -277,9 +277,9 @@ def create_app(ctx: AppContext) -> FastAPI:
             return JSONResponse({"error": "not_found"}, status_code=404)
         out = _job_dict(job)
         out["counts"] = accounts.status_counts() if job.type == "scan" else None
-        out["remaining"] = (
-            len(accounts.targets()) if job.type == "unfollow" else max(0, job.total - job.done)
-        )
+        out["remaining"] = max(0, job.total - job.done)
+        # `done` also counts the accounts that failed; events are only recorded for successes
+        out["succeeded"] = len(event_repo.usernames_for_job(job_id))
         return out
 
     @app.post("/api/welcome/seen")

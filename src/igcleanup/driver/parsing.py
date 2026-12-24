@@ -29,6 +29,8 @@ def parse_int_count(text: str) -> int:
 def detect_page_state(html: str, url: str) -> str:
     if S.LOGIN_URL_MARKER in url:
         return "login"
+    if any(marker in url for marker in S.CHALLENGE_URL_MARKERS):
+        return "challenged"
     soup = BeautifulSoup(html, "html.parser")
     for dialog in soup.select(S.DIALOG):
         text = dialog.get_text()

@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 
 from igcleanup.driver.types import ActionFailed, PageLoadError, ParseError
-from igcleanup.jobs.engine import MSG_CONNECTION, MSG_DONE_TODAY
+from igcleanup.jobs.engine import MSG_ACTIONS_FAILING, MSG_CONNECTION, MSG_DONE_TODAY
 from igcleanup.jobs.pacing import Pacer
 from igcleanup.jobs.progress import ProgressBus
 from igcleanup.jobs.restore import RestoreJob, prepare_restore
@@ -113,3 +113,31 @@ async def test_prepare_restore_with_selection_writes_selection_file(tmp_path: Pa
     driver = FakeDriver()
     await make(conn, driver, job.id, Path(job.source)).run()
     assert driver.calls == [("follow", "b")]
+
+
+async def test_three_failed_follows_in_a_row_stop_the_restore(tmp_path: Path):
+    conn = connect(":memory:")
+    path = tmp_path / "unfollow-backup-2026-09-01-0900.csv"
+    path.write_text(CSV.replace("gone", "inactive") + "d,,D,,inactive\n", encoding="utf-8")
+    job = prepare_restore(conn, path, now=lambda: NOW)
+    driver = FakeDriver(follow_errors={u: [ActionFailed(), ActionFailed()] for u in "abcd"})
+    await make(conn, driver, job.id, path).run()
+    j = JobRepo(conn).get(job.id)
+    assert (j.state, j.message) == ("paused", MSG_ACTIONS_FAILING)
+    assert ("follow", "d") not in driver.calls
+
+
+async def test_pause_during_the_wait_follows_nobody(tmp_path: Path):
+    conn = connect(":memory:")
+    path = write_csv(tmp_path)
+    job = prepare_restore(conn, path, now=lambda: NOW)
+    driver = FakeDriver()
+    j = make(conn, driver, job.id, path)
+
+    async def pause(_):
+        j.request_pause()
+
+    j.pacer._sleep = pause
+    await j.run()
+    assert driver.calls == []
+    assert JobRepo(conn).get(job.id).state == "paused"

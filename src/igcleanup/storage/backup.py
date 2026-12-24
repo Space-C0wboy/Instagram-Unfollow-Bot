@@ -27,8 +27,13 @@ class BackupRow:
 
 def write_backup(backups_dir: Path, accounts: list[Account], now: datetime) -> Path:
     backups_dir.mkdir(parents=True, exist_ok=True)
-    path = backups_dir / f"unfollow-backup-{now:%Y-%m-%d-%H%M}.csv"
-    with path.open("w", newline="", encoding="utf-8-sig") as f:
+    stem = f"unfollow-backup-{now:%Y-%m-%d-%H%M}"
+    path = backups_dir / f"{stem}.csv"
+    n = 1
+    while path.exists():  # a second run in the same minute
+        n += 1
+        path = backups_dir / f"{stem}-{n}.csv"
+    with path.open("x", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(COLUMNS)
         for a in accounts:
@@ -63,4 +68,4 @@ def read_backup(path: Path) -> list[BackupRow]:
 def list_backups(backups_dir: Path) -> list[Path]:
     if not backups_dir.is_dir():
         return []
-    return sorted(backups_dir.glob("unfollow-backup-*.csv"), key=lambda p: p.name, reverse=True)
+    return sorted(backups_dir.glob("unfollow-backup-*.csv"), key=lambda p: p.stem, reverse=True)
