@@ -6,17 +6,74 @@ from pathlib import Path
 import pytest
 
 from igcleanup.driver.playwright_driver import PlaywrightDriver
-from igcleanup.driver.types import Posted
+from igcleanup.driver.types import ActionFailed, Challenged, LoggedOut, Posted, RateLimited
 from tests.fake_page import FakePage
 
 FIXTURES = Path(__file__).parent / "fixtures" / "html"
+PROFILE = (FIXTURES / "profile_active.html").read_text(encoding="utf-8")
 PINNED = (FIXTURES / "profile_pinned_first.html").read_text(encoding="utf-8")
+BLOCKED = (FIXTURES / "rate_limited.html").read_text(encoding="utf-8")
+CHALLENGE_URL = "https://www.instagram.com/challenge/?next=/alice/"
+LOGIN_URL = "https://www.instagram.com/accounts/login/"
 
 
 def driver_on(page) -> PlaywrightDriver:
     d = PlaywrightDriver(Path("unused"))
     d._page = page
     return d
+
+
+def unfollow_page(after_confirm) -> FakePage:
+    return FakePage(
+        {"/alice/": PROFILE},
+        header=["Following"],
+        after={"Following": {"dialog": ["Unfollow", "Cancel"]}, "Unfollow": after_confirm},
+    )
+
+
+def follow_page(after_click) -> FakePage:
+    return FakePage({"/alice/": PROFILE}, header=["Follow"], after={"Follow": after_click})
+
+
+async def test_unfollow_succeeds_when_the_button_changes():
+    await driver_on(unfollow_page({"header": ["Follow"]})).unfollow("alice")
+
+
+async def test_unfollow_without_any_visible_block_is_a_plain_failure():
+    with pytest.raises(ActionFailed):
+        await driver_on(unfollow_page({})).unfollow("alice")
+
+
+REACTIONS = [
+    ({"html": BLOCKED}, RateLimited),
+    ({"url": CHALLENGE_URL}, Challenged),
+    ({"url": LOGIN_URL}, LoggedOut),
+]
+
+
+@pytest.mark.parametrize(("reaction", "error"), REACTIONS)
+async def test_unfollow_recognises_a_block_shown_after_the_click(reaction, error):
+    with pytest.raises(error):
+        await driver_on(unfollow_page(reaction)).unfollow("alice")
+
+
+async def test_unfollow_recognises_a_block_even_if_the_button_changed_first():
+    page = unfollow_page({"html": BLOCKED, "header": ["Follow"]})
+    with pytest.raises(RateLimited):
+        await driver_on(page).unfollow("alice")
+
+
+async def test_unfollow_recognises_a_block_shown_instead_of_the_confirmation():
+    page = unfollow_page({})
+    page.after["Following"] = {"html": BLOCKED, "dialog": ["OK"]}
+    with pytest.raises(RateLimited):
+        await driver_on(page).unfollow("alice")
+
+
+@pytest.mark.parametrize(("reaction", "error"), REACTIONS)
+async def test_follow_recognises_a_block_shown_after_the_click(reaction, error):
+    with pytest.raises(error):
+        await driver_on(follow_page(reaction)).follow("alice")
 
 
 def post(day: str) -> str:

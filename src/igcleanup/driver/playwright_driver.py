@@ -29,6 +29,7 @@ from igcleanup.driver.parsing import (
 )
 from igcleanup.driver.types import (
     ActionFailed,
+    Challenged,
     DriverError,
     Gone,
     LoggedOut,
@@ -100,12 +101,21 @@ class PlaywrightDriver:
             await self.page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
             await self.page.wait_for_timeout(random.randint(1200, 2600))
             await self._dismiss_dialogs()
+        except (PWTimeout, PWError) as exc:
+            raise PageLoadError(str(exc)) from exc
+        return await self._check_page()
+
+    async def _check_page(self) -> str:
+        """What the page shows right now; raises if Instagram is refusing to carry on."""
+        try:
             html = await self.page.content()
         except (PWTimeout, PWError) as exc:
             raise PageLoadError(str(exc)) from exc
         state = detect_page_state(html, self.page.url)
         if state == "login":
             raise LoggedOut()
+        if state == "challenged":
+            raise Challenged()
         if state == "rate_limited":
             raise RateLimited()
         return state
@@ -150,8 +160,8 @@ class PlaywrightDriver:
     async def ensure_logged_in(self) -> None:
         try:
             await self._goto(BASE + "/")
-        except LoggedOut:
-            pass
+        except (LoggedOut, Challenged):
+            pass  # both are for the user to finish in this window
         while not await self.is_logged_in():
             await asyncio.sleep(3)
             await self._dismiss_dialogs()
@@ -342,11 +352,14 @@ class PlaywrightDriver:
                     break
                 await self.page.wait_for_timeout(250)
             if confirm is None:
+                await self._check_page()
                 raise ActionFailed("Unfollow confirmation did not appear")
             await self._click_like_a_person(confirm)
         except (PWTimeout, PWError) as exc:
+            await self._check_page()
             raise ActionFailed("Unfollow confirmation did not appear") from exc
         await self.page.wait_for_timeout(1500)
+        await self._check_page()  # Instagram answers a click it refuses with a dialog or a redirect
         if not await self._button_with_text(S.FOLLOW_BUTTON_TEXTS):
             raise ActionFailed("Button did not change to Follow")
 
@@ -370,5 +383,6 @@ class PlaywrightDriver:
         await self._act_human()
         await self._click_like_a_person(btn)
         await self.page.wait_for_timeout(1500)
+        await self._check_page()
         if not await self._button_with_text(S.FOLLOWING_BUTTON_TEXTS):
             raise ActionFailed("Button did not change to Following")

@@ -1,9 +1,16 @@
 from collections.abc import Callable
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 
-from igcleanup.driver.types import ActionFailed, PageLoadError, ParseError
-from igcleanup.jobs.engine import MSG_CONNECTION, MSG_DONE_TODAY, BaseJob
+from igcleanup.driver.types import PageLoadError
+from igcleanup.jobs.engine import (
+    MAX_CONSECUTIVE_ACTION_FAILURES,
+    MSG_ACTIONS_FAILING,
+    MSG_CONNECTION,
+    MSG_DONE_TODAY,
+    BaseJob,
+)
 from igcleanup.storage.backup import read_backup, write_rows
 from igcleanup.storage.jobs import Job, JobRepo
 
@@ -37,10 +44,6 @@ class RestoreJob(BaseJob):
         self.today = today
         self.failed: list[str] = []
 
-    def _seconds_since_last_action(self) -> float | None:
-        last = self.events.last_action_at()
-        return None if last is None else max(0.0, (self.now() - last).total_seconds())
-
     def _cap_reached(self) -> bool:
         return self.events.count_on(self.today()) >= self.settings.daily_action_cap
 
@@ -52,7 +55,7 @@ class RestoreJob(BaseJob):
         done = len(rows) - len(remaining)
         self.set_state("running", done=done)
 
-        load_errors = 0
+        load_errors = failures = 0
         for row in remaining:
             if self.check_pause():
                 return
@@ -60,14 +63,16 @@ class RestoreJob(BaseJob):
                 self.set_state("paused", message=MSG_DONE_TODAY)
                 return
             await self.pacer.before_action(
-                self._seconds_since_last_action(),
+                self.seconds_since_last_action(),
                 on_wait=lambda secs, done=done: self.set_state(
                     "running", done=done, message=f"Next follow in about {round(secs)} seconds"
                 ),
             )
+            if self.check_pause():  # a pause request cuts the wait short: do not act on it
+                return
             self.set_state("running", done=done, message=None)
             try:
-                succeeded = await self._follow_with_retry(row.username)
+                succeeded = await self.act_with_retry(partial(self.driver.follow, row.username))
             except PageLoadError:
                 load_errors += 1
                 if load_errors >= MAX_CONSECUTIVE_LOAD_ERRORS:
@@ -75,14 +80,23 @@ class RestoreJob(BaseJob):
                     return
                 continue
             load_errors = 0
+            if succeeded is None:
+                self.check_pause()
+                return
             if succeeded:
+                failures = 0
                 self.events.record(self.job_id, row.username, "follow", self.now())
                 self.log_action(f"followed @{row.username} again")
             else:
+                if row.status != "gone":  # those are expected to fail and say nothing of a block
+                    failures += 1
                 self.failed.append(row.username)
                 self.log_action(f"could not follow @{row.username} again")
             done += 1
             self.set_state("running", done=done, current=row.username)
+            if failures >= MAX_CONSECUTIVE_ACTION_FAILURES:
+                self.set_state("paused", message=MSG_ACTIONS_FAILING)
+                return
 
         recorded = self.events.usernames_for_job(self.job_id)
         skipped = [
@@ -97,16 +111,3 @@ class RestoreJob(BaseJob):
         if self.failed:
             message += " Could not re-follow: " + ", ".join(self.failed)
         self.set_state("done", done=done, message=message)
-
-    async def _follow_with_retry(self, username: str) -> bool:
-        try:
-            await self.driver.follow(username)
-            return True
-        except (ActionFailed, ParseError):
-            pass
-        await self.pacer.before_action()
-        try:
-            await self.driver.follow(username)
-            return True
-        except (ActionFailed, ParseError):
-            return False

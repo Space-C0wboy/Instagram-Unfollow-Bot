@@ -509,3 +509,15 @@ async def test_after_a_stopped_rescan_only_accounts_on_the_review_screen_are_unf
     await client.post("/api/unfollow/start")
     await ctx.runner.wait()
     assert ctx.driver.calls == [("unfollow", "shown")]
+
+
+async def test_summary_counts_only_what_is_left_of_that_run(client_factory):
+    client, ctx = client_factory()
+    repo = AccountRepo(ctx.conn)
+    repo.upsert_following([("late", "L")])
+    repo.set_result("late", status="inactive", checked_at=NOW)
+    repo.set_selected(["late"], True)  # ticked while the run below was paused
+    job = JobRepo(ctx.conn).create("unfollow", total=3, started_at=NOW)
+    JobRepo(ctx.conn).update(job.id, state="paused", done=1)
+    summary = (await client.get(f"/api/jobs/{job.id}/summary")).json()
+    assert summary["remaining"] == 2

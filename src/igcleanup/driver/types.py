@@ -35,7 +35,11 @@ class ParseError(DriverError):
 
 
 class RateLimited(DriverError):
-    """Instagram showed a Try again later or We restrict certain activity dialog."""
+    """Instagram showed one of the dialogs in selectors.RATE_LIMIT_TEXTS."""
+
+
+class Challenged(DriverError):
+    """Instagram wants the user to prove who they are, or has suspended the account."""
 
 
 class LoggedOut(DriverError):
