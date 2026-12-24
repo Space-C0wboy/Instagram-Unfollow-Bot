@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import date, datetime
 from functools import partial
@@ -52,6 +53,11 @@ class RestoreJob(BaseJob):
         rows = read_backup(self.backup_path)
         already = self.events.usernames_for_job(self.job_id)
         remaining = [r for r in rows if r.username not in already]
+        # Accounts that failed before a pause go last and do not count toward the stop below:
+        # a few renamed or deleted ones would otherwise pause every resume at the same place.
+        failed_key = f"restore_failed:{self.job_id}"
+        failed_before = set(json.loads(self.meta.get(failed_key) or "[]"))
+        remaining.sort(key=lambda r: r.username in failed_before)
         done = len(rows) - len(remaining)
         self.set_state("running", done=done)
 
@@ -88,9 +94,11 @@ class RestoreJob(BaseJob):
                 self.events.record(self.job_id, row.username, "follow", self.now())
                 self.log_action(f"followed @{row.username} again")
             else:
-                if row.status != "gone":  # those are expected to fail and say nothing of a block
+                # those are expected to fail and say nothing of a block
+                if row.status != "gone" and row.username not in failed_before:
                     failures += 1
                 self.failed.append(row.username)
+                self.meta.set(failed_key, json.dumps(sorted(failed_before.union(self.failed))))
                 self.log_action(f"could not follow @{row.username} again")
             done += 1
             self.set_state("running", done=done, current=row.username)

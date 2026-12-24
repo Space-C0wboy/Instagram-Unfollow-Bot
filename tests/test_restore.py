@@ -127,6 +127,37 @@ async def test_three_failed_follows_in_a_row_stop_the_restore(tmp_path: Path):
     assert ("follow", "d") not in driver.calls
 
 
+async def test_resume_tries_earlier_failures_last_and_finishes(tmp_path: Path):
+    conn = connect(":memory:")
+    path = tmp_path / "unfollow-backup-2026-09-01-0900.csv"
+    path.write_text(CSV.replace("gone", "inactive") + "d,,D,,inactive\n", encoding="utf-8")
+    job = prepare_restore(conn, path, now=lambda: NOW)
+    driver = FakeDriver(follow_errors={u: [ActionFailed()] * 4 for u in "abc"})
+    await make(conn, driver, job.id, path).run()
+    assert JobRepo(conn).get(job.id).message == MSG_ACTIONS_FAILING
+    driver.calls.clear()
+    await make(conn, driver, job.id, path).run()
+    assert [u for _, u in driver.calls] == ["d", "a", "a", "b", "b", "c", "c"]
+    j = JobRepo(conn).get(job.id)
+    assert (j.state, j.done) == ("done", 4)
+    assert j.message == "Restored 1 accounts. Could not re-follow: a, b, c"
+
+
+async def test_new_failures_in_a_row_still_stop_a_resumed_restore(tmp_path: Path):
+    conn = connect(":memory:")
+    path = tmp_path / "unfollow-backup-2026-09-01-0900.csv"
+    rows = "".join(f"{u},,{u},,inactive\n" for u in "abcdefg")
+    path.write_text(CSV.splitlines()[0] + "\n" + rows, encoding="utf-8")
+    job = prepare_restore(conn, path, now=lambda: NOW)
+    driver = FakeDriver(follow_errors={u: [ActionFailed()] * 4 for u in "abcdef"})
+    await make(conn, driver, job.id, path).run()
+    driver.calls.clear()
+    await make(conn, driver, job.id, path).run()
+    j = JobRepo(conn).get(job.id)
+    assert (j.state, j.message) == ("paused", MSG_ACTIONS_FAILING)
+    assert [u for _, u in driver.calls] == ["d", "d", "e", "e", "f", "f"]
+
+
 async def test_pause_during_the_wait_follows_nobody(tmp_path: Path):
     conn = connect(":memory:")
     path = write_csv(tmp_path)
