@@ -42,8 +42,15 @@ class AccountRepo:
         self.conn = conn
 
     def upsert_following(self, pairs: Iterable[tuple[str, str]]) -> None:
-        # A listed account is followed: one unfollowed earlier comes back, unticked.
+        # A listed account is followed: one unfollowed earlier comes back, unticked. It is noted
+        # in `refollowed` so that a re-check in this scan does not give it the default tick.
+        pairs = list(pairs)
         with self.conn:
+            self.conn.executemany(
+                "INSERT OR IGNORE INTO refollowed SELECT username FROM accounts "
+                "WHERE username = ? AND unfollowed_at IS NOT NULL",
+                [(u,) for u, _ in pairs],
+            )
             self.conn.executemany(
                 """INSERT INTO accounts (username, display_name, profile_url)
                    VALUES (?, ?, ?)
@@ -130,9 +137,16 @@ class AccountRepo:
         with self.conn:
             self.conn.execute(
                 f"UPDATE accounts SET selected = CASE WHEN status IN ({placeholders}) "
-                f"AND username NOT IN (SELECT username FROM kept) THEN 1 ELSE 0 END{where}",
+                "AND username NOT IN (SELECT username FROM kept) "
+                f"AND username NOT IN (SELECT username FROM refollowed) THEN 1 ELSE 0 END{where}",
                 params,
             )
+            if username is not None:  # spent by the check; an unreadable profile is checked again
+                self.conn.execute(
+                    "DELETE FROM refollowed WHERE username IN "
+                    "(SELECT username FROM accounts WHERE username = ? AND status != 'error')",
+                    (username,),
+                )
 
     def mark_stale_pending(self, older_than: datetime) -> int:
         """Queue for re-checking: never checked, checked before `older_than`, or left in error."""
@@ -141,6 +155,11 @@ class AccountRepo:
                 "UPDATE accounts SET status = 'pending' WHERE unfollowed_at IS NULL "
                 "AND (checked_at IS NULL OR checked_at < ? OR status = 'error')",
                 (older_than.isoformat(),),
+            )
+            # Not due for a re-check: nothing left to protect the untick from.
+            self.conn.execute(
+                "DELETE FROM refollowed WHERE username NOT IN "
+                "(SELECT username FROM accounts WHERE status = 'pending')"
             )
         return cur.rowcount
 
@@ -166,6 +185,7 @@ class AccountRepo:
         with self.conn:
             self.conn.execute("DELETE FROM accounts")
             self.conn.execute("DELETE FROM kept")
+            self.conn.execute("DELETE FROM refollowed")
 
     def targets(self) -> list[Account]:
         rows = self.conn.execute(

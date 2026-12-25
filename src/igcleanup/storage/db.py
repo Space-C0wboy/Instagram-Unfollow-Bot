@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS kept (
     username TEXT PRIMARY KEY,
     at       TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS refollowed (
+    username TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS events (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id   INTEGER NOT NULL,
