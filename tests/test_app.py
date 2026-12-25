@@ -37,6 +37,7 @@ def make_ctx(tmp_path: Path, driver=None, logged_in=True) -> AppContext:
         login_ready=asyncio.Event(),
         now=lambda: NOW,
         today=lambda: NOW.date(),
+        terms_accepted=True,
     )
     if logged_in:
         ctx.login_ready.set()
@@ -201,6 +202,31 @@ async def test_watch_login_resumes_paused_job(tmp_path):
     task.cancel()
     assert JobRepo(ctx.conn).get(job.id).state == "done"
     assert AccountRepo(ctx.conn).get("a").status == "gone"
+
+
+async def test_nothing_runs_until_terms_are_accepted(client_factory):
+    client, ctx = client_factory(FakeDriver(following=[("a", "A")], profiles={"a": Gone()}))
+    ctx.terms_accepted = False
+    ctx.backups_dir.mkdir()
+    (ctx.backups_dir / "b.csv").write_text("username\n", encoding="utf-8")
+    job = JobRepo(ctx.conn).create("scan", total=0)
+    JobRepo(ctx.conn).update(job.id, state="paused", message=MSG_LOGIN)
+    task = asyncio.create_task(watch_login(ctx, interval=0.01))
+    await asyncio.sleep(0.05)
+    assert JobRepo(ctx.conn).get(job.id).state == "paused"
+    for url in ("/api/scan/start", "/api/jobs/resume"):
+        r = await client.post(url, json={})
+        assert (r.status_code, r.json()["error"]) == (409, "terms_not_accepted"), url
+    JobRepo(ctx.conn).update(job.id, state="done")
+    for url in ("/api/unfollow/start", "/api/restore/start"):
+        r = await client.post(url, json={"name": "b.csv"})
+        assert (r.status_code, r.json()["error"]) == (409, "terms_not_accepted"), url
+    JobRepo(ctx.conn).update(job.id, state="paused")
+    assert (await client.post("/api/terms/accept")).status_code == 200
+    await asyncio.sleep(0.05)
+    await ctx.runner.wait()
+    task.cancel()
+    assert JobRepo(ctx.conn).get(job.id).state == "done"
 
 
 class _FlakyLoginDriver(FakeDriver):

@@ -55,6 +55,7 @@ function askDialog(text, { cancel = true } = {}) {
 const notify = (text) => askDialog(text, { cancel: false });
 const ERROR_TEXT = {
   not_logged_in: "Please log in first.",
+  terms_not_accepted: "Reload this window and accept the terms first.",
   job_paused: "Finish or resume the paused job first.",
   not_found: "That backup file no longer exists.",
   nothing_selected: "Nothing is selected.",
@@ -169,7 +170,11 @@ async function refresh() {
   renderHome();
 }
 
-$("terms-agree").onclick = () => { termsAccepted = true; refresh(); };
+$("terms-agree").onclick = async () => {
+  try { await api("POST", "/api/terms/accept"); } catch (e) { return notify(errorText(e)); }
+  termsAccepted = true;
+  refresh();
+};
 $("terms-decline").onclick = async () => {
   $("terms-decline").disabled = true;
   $("terms-decline").textContent = "Closing...";

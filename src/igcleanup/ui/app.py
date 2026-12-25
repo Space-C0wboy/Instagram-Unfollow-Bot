@@ -47,6 +47,7 @@ class AppContext:
     notifier: Callable[[str, str], None] | None = None
     activity_log: Path | None = None
     on_quit: Callable[[], None] | None = None
+    terms_accepted: bool = False  # per launch, never saved
 
 
 def build_job(ctx: AppContext, job: Job) -> BaseJob:
@@ -112,7 +113,7 @@ async def watch_login(ctx: AppContext, interval: float = 5.0) -> None:
     while True:
         await asyncio.sleep(interval)
         try:
-            if ctx.runner.is_running():
+            if ctx.runner.is_running() or not ctx.terms_accepted:
                 continue
             active = jobs.active()
             if active and active.state == "paused" and active.message == MSG_LOGIN:
@@ -153,6 +154,13 @@ def create_app(ctx: AppContext) -> FastAPI:
             return JSONResponse({"error": "job_paused"}, status_code=409)
         return None
 
+    def not_ready() -> JSONResponse | None:
+        if not ctx.terms_accepted:
+            return JSONResponse({"error": "terms_not_accepted"}, status_code=409)
+        if not ctx.login_ready.is_set():
+            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        return None
+
     @app.get("/")
     async def index():
         return FileResponse(STATIC / "index.html")
@@ -188,8 +196,8 @@ def create_app(ctx: AppContext) -> FastAPI:
         body = await request.json()
         if ctx.runner.is_running():
             return busy()
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         active = jobs.active()
         rescan = bool(body.get("rescan"))
         if active is not None and active.type != "scan" and active.state == "paused" and not rescan:
@@ -237,8 +245,8 @@ def create_app(ctx: AppContext) -> FastAPI:
         active = jobs.active()
         if active is None or active.state != "paused":
             return JSONResponse({"error": "nothing_to_resume"}, status_code=404)
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         ctx.runner.start(build_job(ctx, active))
         return {"job_id": active.id}
 
@@ -312,8 +320,8 @@ def create_app(ctx: AppContext) -> FastAPI:
             return busy()
         if (refused := paused_job()) is not None:
             return refused
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         try:
             job, path = prepare_unfollow(ctx.conn, ctx.backups_dir, ctx.now)
         except ValueError:
@@ -351,6 +359,11 @@ def create_app(ctx: AppContext) -> FastAPI:
             ctx.settings = with_speed(ctx.settings, speed)
         save_settings(ctx.settings_path, ctx.settings)
         return await get_settings()
+
+    @app.post("/api/terms/accept")
+    async def accept_terms():
+        ctx.terms_accepted = True
+        return {"ok": True}
 
     @app.post("/api/quit")
     async def quit_app():
@@ -427,8 +440,8 @@ def create_app(ctx: AppContext) -> FastAPI:
             return busy()
         if (refused := paused_job()) is not None:
             return refused
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         try:
             job = prepare_restore(ctx.conn, path, ctx.now, usernames)
         except ValueError:

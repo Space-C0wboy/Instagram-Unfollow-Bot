@@ -117,7 +117,7 @@ cadence is irregular, so the timing does not look mechanical. The exact ranges a
 - **Safety rails.** Refuses to run if a different Instagram account is logged in than the one
   it was set up for; refuses to start a second copy; pauses (rather than guessing) on rate
   limits, lost connections, expired logins, or unexpected page layouts, and resumes by itself
-  once you have logged back in.
+  once you have logged back in. After a restart it waits until you have accepted the warning.
 
 ## Development
 
