@@ -387,6 +387,24 @@ async def test_scan_again_keeps_saved_results_when_the_list_is_short():
     assert repo.get("missing").selected is False  # the user's own choice is still there
 
 
+async def test_scan_again_brings_back_an_account_followed_again_unticked():
+    conn = connect(":memory:")
+    repo = AccountRepo(conn)
+    repo.upsert_following([("restored", "R"), ("ticked", "T")])
+    for u in ("restored", "ticked"):
+        repo.set_result(u, status="inactive", checked_at=datetime.now())
+    repo.set_selected(["restored", "ticked"], True)
+    repo.mark_unfollowed("restored", datetime.now())
+    driver = FakeDriver(following=[("restored", "R"), ("ticked", "T")])
+    row = JobRepo(conn).create("scan", total=2, source="refresh")
+    job = scan_job(conn, driver, job_id=row.id)
+    job.refresh = True
+    await job.run()
+    assert repo.get("restored").unfollowed_at is None
+    assert repo.get("restored").selected is False
+    assert repo.get("ticked").selected is True
+
+
 @pytest.mark.parametrize("stopped", [False, True], ids=["resume", "stop-then-continue"])
 async def test_accounts_checked_before_a_pause_get_their_default_tick(stopped):
     conn = connect(":memory:")

@@ -42,11 +42,14 @@ class AccountRepo:
         self.conn = conn
 
     def upsert_following(self, pairs: Iterable[tuple[str, str]]) -> None:
+        # A listed account is followed: one unfollowed earlier comes back, unticked.
         with self.conn:
             self.conn.executemany(
                 """INSERT INTO accounts (username, display_name, profile_url)
                    VALUES (?, ?, ?)
-                   ON CONFLICT(username) DO UPDATE SET display_name = excluded.display_name""",
+                   ON CONFLICT(username) DO UPDATE SET display_name = excluded.display_name,
+                   selected = CASE WHEN unfollowed_at IS NULL THEN selected ELSE 0 END,
+                   unfollowed_at = NULL""",
                 [(u, d, PROFILE_URL.format(username=u)) for u, d in pairs],
             )
 
