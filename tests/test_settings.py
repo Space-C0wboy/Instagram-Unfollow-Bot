@@ -61,6 +61,8 @@ def test_corrupt_settings_file_falls_back_to_defaults(tmp_path: Path):
         ("daily_action_cap", None),
         ("inactivity_months", 0),
         ("rescan_after_days", True),
+        ("inactivity_months", 1201),
+        ("rescan_after_days", 36501),
         ("scan_rest_every", float("inf")),
         ("welcome_seen", "no"),
         ("speed", ["fastest"]),

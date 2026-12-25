@@ -16,6 +16,9 @@ class Settings:
     speed: str = "careful"
 
 
+# Upper limits: much larger values take the date arithmetic before year 1.
+MAX_VALUES = {"inactivity_months": 1200, "rescan_after_days": 36500}
+
 _TUPLE_FIELDS = {"scan_delay_seconds", "scan_rest_seconds", "action_delay_seconds"}
 
 # How long the tool waits, per preset. "careful" is the default and the only one that is
@@ -95,11 +98,8 @@ def _checked(key: str, value):
             return None
     except (TypeError, ValueError, OverflowError):
         return None
-    return (
-        number
-        if number >= (1 if key in ("inactivity_months", "rescan_after_days") else 0)
-        else None
-    )
+    low = 1 if key in MAX_VALUES else 0
+    return number if low <= number <= MAX_VALUES.get(key, number) else None
 
 
 def save_settings(path: Path, settings: Settings) -> None:

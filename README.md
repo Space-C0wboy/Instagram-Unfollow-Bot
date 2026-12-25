@@ -93,8 +93,8 @@ Open with the gear button. Changes apply at the next action, even during a run.
 | Setting | Default | Notes |
 |---|---|---|
 | Daily unfollow limit | 100 | Unfollows and re-follows count together. Does not affect scanning. Lower is safer. |
-| Treat as inactive after this many months | 12 | Changing it re-sorts the Review screen without a rescan. |
-| Re-check accounts scanned more than this many days ago | 30 | Controls how much *Scan again* re-does. |
+| Treat as inactive after this many months | 12 | Changing it re-sorts the Review screen without a rescan. At most 1200. |
+| Re-check accounts scanned more than this many days ago | 30 | Controls how much *Scan again* re-does. At most 36500. |
 | Speed | Careful | See the table below. |
 | Theme | Light | Cycle with the Theme button in the header. |
 

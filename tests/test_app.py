@@ -485,6 +485,13 @@ async def test_settings_rescan_days_round_trip(client_factory):
         json={"daily_action_cap": 100, "inactivity_months": 12, "rescan_after_days": 0},
     )
     assert r.status_code == 422
+    for months, days in ((1201, 7), (12, 36501)):
+        r = await client.put(
+            "/api/settings",
+            json={"daily_action_cap": 100, "inactivity_months": months, "rescan_after_days": days},
+        )
+        assert r.status_code == 422
+    assert ctx.settings.rescan_after_days == 7
 
 
 async def test_state_reports_unchecked_and_review_shows_checked_date(client_factory):

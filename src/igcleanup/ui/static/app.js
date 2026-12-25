@@ -661,7 +661,7 @@ $("save-settings").onclick = async () => {
     });
     savedSettings = null;
     refresh();
-  } catch (e) { notify("All three numbers must be 1 or more."); }
+  } catch (e) { notify("All three numbers must be 1 or more. Months can be at most 1200 and days at most 36500."); }
 };
 $("cancel-settings").onclick = leaveSettings;
 $("start-over").onclick = async () => {

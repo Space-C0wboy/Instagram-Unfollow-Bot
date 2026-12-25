@@ -19,7 +19,7 @@ from igcleanup.jobs.progress import ProgressBus
 from igcleanup.jobs.restore import RestoreJob, prepare_restore
 from igcleanup.jobs.scan import ScanJob
 from igcleanup.jobs.unfollow import UnfollowJob, prepare_unfollow
-from igcleanup.settings import SPEED_PRESETS, Settings, save_settings, with_speed
+from igcleanup.settings import MAX_VALUES, SPEED_PRESETS, Settings, save_settings, with_speed
 from igcleanup.storage.accounts import Account, AccountRepo
 from igcleanup.storage.backup import list_backups, read_backup
 from igcleanup.storage.jobs import EventRepo, Job, JobRepo
@@ -347,7 +347,11 @@ def create_app(ctx: AppContext) -> FastAPI:
         ok = all(
             isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in (cap, months, days)
         )
-        if not ok:
+        if (
+            not ok
+            or months > MAX_VALUES["inactivity_months"]
+            or days > MAX_VALUES["rescan_after_days"]
+        ):
             return JSONResponse({"error": "invalid"}, status_code=422)
         speed = body.get("speed", ctx.settings.speed)
         if speed not in SPEED_PRESETS:
