@@ -2,7 +2,7 @@
 
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](#quick-start)
-[![Version 1.0](https://img.shields.io/badge/version-1.0-green.svg)](https://github.com/Space-C0wboy/Instagram-Unfollow-Bot/releases/tag/v1.0)
+[![Version 1.1](https://img.shields.io/badge/version-1.1-green.svg)](https://github.com/Space-C0wboy/Instagram-Unfollow-Bot/releases/tag/v1.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-pytest-informational.svg)](#development)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00.svg)](https://buymeacoffee.com/spacec0wboy)
@@ -48,13 +48,6 @@ someone who is not a power user: one window, a few big buttons, no terminal.
 | **Activity log** | `activity.log` beside the app records every profile checked, every unfollow and re-follow, and every start, pause, stop, and finish, with timestamps. |
 
 ## Quick start
-
-> [!NOTE]
-> This page describes the current source. The v1.0 download (September 2026) is older: it does
-> not pause when Instagram blocks an unfollow click or when three accounts in a row fail, and
-> while it reads a long Following list it shows no progress and cannot be paused, so a big
-> account can look stuck for many minutes. For the current behaviour,
-> [build from source](#development).
 
 1. Download `Instagram-Cleanup.zip` from the [latest release](https://github.com/Space-C0wboy/Instagram-Unfollow-Bot/releases/latest) and unzip it anywhere, for example your Desktop.
 2. Open the folder and double-click **Instagram Cleanup.exe**.
