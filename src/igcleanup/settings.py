@@ -63,13 +63,43 @@ def load_settings(path: Path) -> Settings:
         # A hand-edited or damaged file must not stop the app: start over with defaults.
         save_settings(path, Settings())
         return Settings()
-    known = {f.name for f in fields(Settings)}
     kwargs = {}
-    for key, value in raw.items():
-        if key not in known:
-            continue
-        kwargs[key] = tuple(value) if key in _TUPLE_FIELDS else value
+    for field in fields(Settings):
+        if field.name in raw:
+            value = _checked(field.name, raw[field.name])
+            if value is not None:
+                kwargs[field.name] = value
     return Settings(**kwargs)
+
+
+def _checked(key: str, value):
+    """The value to use for a setting, or None (use the default) if it has the wrong type or range."""
+    if key in _TUPLE_FIELDS:
+        ok = (
+            isinstance(value, list)
+            and len(value) == 2
+            and all(type(v) in (int, float) for v in value)
+            and 0 <= value[0] <= value[1] < float("inf")
+        )
+        return tuple(value) if ok else None
+    if key == "welcome_seen":
+        return value if isinstance(value, bool) else None
+    if key == "speed":
+        return value if isinstance(value, str) and value in SPEED_PRESETS else None
+    # "50" and 50.0 are read as 50: the default could be higher than the limit the user meant.
+    if isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+        if number != float(value):
+            return None
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return (
+        number
+        if number >= (1 if key in ("inactivity_months", "rescan_after_days") else 0)
+        else None
+    )
 
 
 def save_settings(path: Path, settings: Settings) -> None:

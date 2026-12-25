@@ -101,7 +101,8 @@ Speed presets:
 
 All delays get a random, long-tailed jitter and occasional longer breaks, and the rest
 cadence is irregular, so the timing does not look mechanical. The exact ranges are the
-`*_seconds` fields in `settings.json` if you want something else.
+`*_seconds` fields in `settings.json` if you want something else. A value there of the
+wrong type or out of range is ignored, and the default is used for that setting.
 
 ## How it works
 
