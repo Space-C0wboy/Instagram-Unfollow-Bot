@@ -3,8 +3,15 @@ from datetime import date
 
 import pytest
 
-from igcleanup.driver.types import LoggedOut, RateLimited
-from igcleanup.jobs.engine import MSG_LOGIN, MSG_RATE_LIMITED, BaseJob, JobRunner, months_ago
+from igcleanup.driver.types import LoggedOut, PageLoadError, RateLimited
+from igcleanup.jobs.engine import (
+    MSG_CONNECTION,
+    MSG_LOGIN,
+    MSG_RATE_LIMITED,
+    BaseJob,
+    JobRunner,
+    months_ago,
+)
 from igcleanup.jobs.pacing import Pacer
 from igcleanup.jobs.progress import ProgressBus
 from igcleanup.settings import Settings
@@ -105,6 +112,14 @@ async def test_rate_limited_pauses_with_message():
     await job.run()
     j = JobRepo(conn).get(job.job_id)
     assert (j.state, j.message) == ("paused", MSG_RATE_LIMITED)
+
+
+async def test_page_load_error_pauses_with_connection_message():
+    conn = connect(":memory:")
+    job = make(type("PL", (Raises,), {"exc": PageLoadError("offline")}), conn)
+    await job.run()
+    j = JobRepo(conn).get(job.job_id)
+    assert (j.state, j.message) == ("paused", MSG_CONNECTION)
 
 
 async def test_request_pause_stops_at_next_checkpoint():

@@ -4,6 +4,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from playwright.async_api import Error as PWError
 
 from igcleanup.driver.playwright_driver import PlaywrightDriver
 from igcleanup.driver.types import (
@@ -161,3 +162,26 @@ async def test_a_following_list_counts_as_complete_only_when_nobody_is_missing(
     monkeypatch.setattr(d, "_own_username", me)
     assert len([pair async for pair in d.list_following()]) == listed
     assert d.following_complete is complete
+
+
+@pytest.mark.parametrize("action", ["own_username", "inspect", "unfollow", "follow", "list"])
+async def test_a_raw_playwright_error_is_reported_as_a_page_load_error(action):
+    driver = driver_on(FakePage({}))
+
+    async def offline(*args, **kwargs):
+        raise PWError("net::ERR_INTERNET_DISCONNECTED")
+
+    driver._goto = offline  # stands for any Playwright call that nothing closer handles
+
+    async def read_list():
+        return [pair async for pair in driver.list_following()]
+
+    calls = {
+        "own_username": driver.own_username,
+        "inspect": lambda: driver.inspect_profile("alice"),
+        "unfollow": lambda: driver.unfollow("alice"),
+        "follow": lambda: driver.follow("alice"),
+        "list": read_list,
+    }
+    with pytest.raises(PageLoadError):
+        await calls[action]()

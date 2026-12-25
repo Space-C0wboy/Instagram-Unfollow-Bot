@@ -353,7 +353,8 @@ async def test_listing_that_dies_partway_is_redone_on_resume():
     )
     job = scan_job(conn, driver)
     await job.run()
-    assert JobRepo(conn).get(job.job_id).state == "failed"
+    stopped = JobRepo(conn).get(job.job_id)
+    assert (stopped.state, stopped.message) == ("paused", MSG_CONNECTION)
 
     again = scan_job(conn, driver, job_id=job.job_id)
     await again.run()

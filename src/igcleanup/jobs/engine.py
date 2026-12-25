@@ -9,6 +9,7 @@ from igcleanup.driver.types import (
     Challenged,
     Driver,
     LoggedOut,
+    PageLoadError,
     ParseError,
     RateLimited,
 )
@@ -233,6 +234,8 @@ class BaseJob:
             self.set_state("paused", message=MSG_LOGIN)
             with contextlib.suppress(Exception):
                 await self.driver.bring_to_front()
+        except PageLoadError:
+            self.set_state("paused", message=MSG_CONNECTION)
         except RateLimited:
             self.set_state("paused", message=MSG_RATE_LIMITED)
         except Challenged:
