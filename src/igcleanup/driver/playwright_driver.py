@@ -5,7 +5,7 @@ import re
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import (
     BrowserContext,
@@ -145,10 +145,14 @@ class PlaywrightDriver:
                     await self.page.mouse.wheel(0, -random.randint(80, 300))
                     await self.page.wait_for_timeout(random.randint(200, 700))
 
-    async def _click_like_a_person(self, locator) -> None:
+    async def _click_like_a_person(self, locator, username: str) -> None:
+        """Click, but only while `username`'s profile is still the page on screen."""
         with contextlib.suppress(PWTimeout, PWError):
             await locator.hover(timeout=5_000)
             await self.page.wait_for_timeout(random.randint(250, 900))
+        if urlsplit(self.page.url).path.strip("/").casefold() != username.casefold():
+            # Not this account's failure: PageLoadError leaves it to be tried again.
+            raise PageLoadError(f"The page moved away from @{username} before the click")
         await locator.click(timeout=10_000)
 
     async def is_logged_in(self) -> bool:
@@ -341,7 +345,7 @@ class PlaywrightDriver:
                 return  # already not following
             raise ParseError("No follow state button found")
         await self._act_human()
-        await self._click_like_a_person(btn)
+        await self._click_like_a_person(btn, username)
         try:
             dialog = self.page.locator(S.DIALOG).last
             await dialog.wait_for(timeout=10_000)
@@ -354,7 +358,7 @@ class PlaywrightDriver:
             if confirm is None:
                 await self._check_page()
                 raise ActionFailed("Unfollow confirmation did not appear")
-            await self._click_like_a_person(confirm)
+            await self._click_like_a_person(confirm, username)
         except (PWTimeout, PWError) as exc:
             await self._check_page()
             raise ActionFailed("Unfollow confirmation did not appear") from exc
@@ -381,7 +385,7 @@ class PlaywrightDriver:
                 return  # already following
             raise ParseError("No follow state button found")
         await self._act_human()
-        await self._click_like_a_person(btn)
+        await self._click_like_a_person(btn, username)
         await self.page.wait_for_timeout(1500)
         await self._check_page()
         if not await self._button_with_text(S.FOLLOWING_BUTTON_TEXTS):

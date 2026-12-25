@@ -175,7 +175,7 @@ $("terms-decline").onclick = async () => {
   $("terms-decline").textContent = "Closing...";
   try { await api("POST", "/api/quit"); } catch (e) { /* the server is going away */ }
 };
-$("terms-open").onclick = () => api("POST", "/api/open_terms").catch(() => {});
+$("terms-open").onclick = () => api("POST", "/api/open_terms").catch((e) => notify(errorText(e)));
 
 $("welcome-ok").onclick = async () => {
   if (welcomeReturnsToSettings) { welcomeReturnsToSettings = false; return $("gear").click(); }
@@ -480,7 +480,7 @@ function rowEl(a, { remote = true, keep = null } = {}) {
   link.href = "#";
   link.dataset.open = a.username;
   link.textContent = "@" + a.username;
-  link.onclick = (e) => { e.preventDefault(); api("POST", `/api/open/${a.username}`); };
+  link.onclick = (e) => { e.preventDefault(); api("POST", `/api/open/${a.username}`).catch((err) => notify(errorText(err))); };
   const name = document.createElement("div");
   name.className = "name";
   name.textContent = a.display_name || "";

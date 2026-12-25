@@ -508,6 +508,19 @@ async def test_settings_speed_and_quit(client_factory):
     assert ctx.driver.calls[-1][0] == "open_url"
 
 
+async def test_the_instagram_page_is_left_alone_while_a_job_runs(client_factory):
+    driver = FakeDriver(following=[("a", "A")], profiles={"a": Gone()})
+    client, ctx = client_factory(driver)
+    await client.post("/api/scan/start", json={"rescan": False})
+    assert ctx.runner.is_running()
+    for url in ("/api/open/someone", "/api/open_terms"):
+        r = await client.post(url)
+        assert (r.status_code, r.json()["error"]) == (409, "busy")
+    await ctx.runner.wait()
+    assert not [c for c in driver.calls if c[0] in ("open", "open_url")]
+    assert (await client.post("/api/open/someone")).status_code == 200
+
+
 async def test_after_a_stopped_rescan_only_accounts_on_the_review_screen_are_unfollowed(
     client_factory,
 ):

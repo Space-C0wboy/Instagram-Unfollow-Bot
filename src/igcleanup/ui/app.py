@@ -361,6 +361,8 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     @app.post("/api/open_terms")
     async def open_terms():
+        if ctx.runner.is_running():  # jobs share the one Instagram page
+            return busy()
         await ctx.driver.open_url(TERMS_URL)
         return {"ok": True}
 
@@ -436,6 +438,8 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     @app.post("/api/open/{username}")
     async def open_profile(username: str):
+        if ctx.runner.is_running():
+            return busy()
         await ctx.driver.open_profile(username)
         return {"ok": True}
 

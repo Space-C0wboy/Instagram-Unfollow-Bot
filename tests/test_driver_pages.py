@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 
 from igcleanup.driver.playwright_driver import PlaywrightDriver
-from igcleanup.driver.types import ActionFailed, Challenged, LoggedOut, Posted, RateLimited
+from igcleanup.driver.types import (
+    ActionFailed,
+    Challenged,
+    LoggedOut,
+    PageLoadError,
+    Posted,
+    RateLimited,
+)
 from tests.fake_page import FakePage
 
 FIXTURES = Path(__file__).parent / "fixtures" / "html"
@@ -74,6 +81,31 @@ async def test_unfollow_recognises_a_block_shown_instead_of_the_confirmation():
 async def test_follow_recognises_a_block_shown_after_the_click(reaction, error):
     with pytest.raises(error):
         await driver_on(follow_page(reaction)).follow("alice")
+
+
+OTHER_URL = "https://www.instagram.com/bob/"
+
+
+@pytest.mark.parametrize("action", ["unfollow", "follow"])
+async def test_nothing_is_clicked_if_the_page_moved_to_another_profile(action):
+    page = unfollow_page({}) if action == "unfollow" else follow_page({})
+    driver = driver_on(page)
+
+    async def someone_opens_a_profile():
+        page.url = OTHER_URL
+
+    driver._act_human = someone_opens_a_profile
+    with pytest.raises(PageLoadError):
+        await getattr(driver, action)("alice")
+    assert page.dialog == []
+
+
+async def test_unfollow_is_not_confirmed_if_the_page_moved_to_another_profile():
+    page = unfollow_page({"header": ["Follow"]})
+    page.after["Following"]["url"] = OTHER_URL
+    with pytest.raises(PageLoadError):
+        await driver_on(page).unfollow("alice")
+    assert page.header == ["Following"]
 
 
 def post(day: str) -> str:
