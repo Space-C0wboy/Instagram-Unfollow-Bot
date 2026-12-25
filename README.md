@@ -49,6 +49,13 @@ someone who is not a power user: one window, a few big buttons, no terminal.
 
 ## Quick start
 
+> [!NOTE]
+> This page describes the current source. The v1.0 download (September 2026) is older: it does
+> not pause when Instagram blocks an unfollow click or when three accounts in a row fail, and
+> while it reads a long Following list it shows no progress and cannot be paused, so a big
+> account can look stuck for many minutes. For the current behaviour,
+> [build from source](#development).
+
 1. Download `Instagram-Cleanup.zip` from the [latest release](https://github.com/Space-C0wboy/Instagram-Unfollow-Bot/releases/latest) and unzip it anywhere, for example your Desktop.
 2. Open the folder and double-click **Instagram Cleanup.exe**.
    - If Windows SmartScreen says "Windows protected your PC", click **More info**, then
