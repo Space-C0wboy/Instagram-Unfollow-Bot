@@ -38,16 +38,23 @@ someone who is not a power user: one window, a few big buttons, no terminal.
 | | |
 |---|---|
 | **Scan** | Lists everyone you follow and visits each profile to read the date of the newest post (pinned posts only count when they are the newest). Resumable: close the app any time and it carries on next launch. |
-| **Review** | Four groups with checkboxes, search, and check all / uncheck all (only the rows your search shows): *Inactive for over a year* (ticked), *Has never posted* (unticked), *Account no longer exists* (ticked), *Couldn't check* (unticked). Click a username to open the real profile. |
+| **Review** | Four groups with checkboxes, search, and check all / uncheck all (only the rows your search shows): *Inactive for over a year* (ticked), *Has never posted* (unticked), *Account no longer exists* (unticked, since there is no page to unfollow them from), *Couldn't check* (unticked). Click a username to open the real profile (not while a run is going: the run is using that window). |
 | **Keep list** | A **Keep** button on any row moves it into a *Keeping* group. Kept accounts are never unfollowed and survive rescans. |
 | **Unfollow** | Works through the ticked accounts at a safe pace and stops at the daily limit with "Done for today". Press *Continue* tomorrow. Pause, resume, or stop at any point. Accounts you tick while a run is paused are not added to it; start another run for them. It also pauses by itself when Instagram blocks an action or three accounts in a row fail. |
-| **Backup and Restore** | Each run saves `backups/unfollow-backup-YYYY-MM-DD-HHMM.csv` (opens in Excel). *Settings, Restore from backup* lists them; pick one, tick who to follow again, and it re-follows at the same pace. |
-| **Incremental rescans** | *Scan again* keeps existing results and only re-checks accounts scanned more than N days ago (default 30), so a rescan takes minutes, not hours. |
+| **Backup and Restore** | Each run saves `backups/unfollow-backup-YYYY-MM-DD-HHMM.csv` (opens in Excel). *Settings, Restore from backup* lists them; pick one, tick who to follow again (search and check all / uncheck all work as in Review), and it re-follows at the same pace. |
+| **Incremental rescans** | *Scan again* keeps existing results and only re-checks accounts scanned more than N days ago (default 30), so a rescan takes minutes, not hours. An account you unfollowed and then followed again (by Restore or by hand) comes back into Review, unticked. If Instagram's list is shorter than its own count, saved accounts missing from it are kept, and the finish screen says how many. |
 | **Speed presets** | Careful (default), Faster, Fastest. The real delays are shown, and anything but Careful comes with a warning. A change applies mid-run. |
 | **Polish** | Four themes (Light, Dark, Neon, Phosphor), a results screen when a job finishes, Windows notifications when a run finishes or needs you, progress in the title bar, a one-time welcome page, and plain-English "?" help marks. |
 | **Activity log** | `activity.log` beside the app records every profile checked, every unfollow and re-follow, and every start, pause, stop, and finish, with timestamps. |
 
 ## Quick start
+
+> [!NOTE]
+> This page describes the current source. The v1.0 download (September 2026) is older: it does
+> not pause when Instagram blocks an unfollow click or when three accounts in a row fail, and
+> while it reads a long Following list it shows no progress and cannot be paused, so a big
+> account can look stuck for many minutes. For the current behaviour,
+> [build from source](#development).
 
 1. Download `Instagram-Cleanup.zip` from the [latest release](https://github.com/Space-C0wboy/Instagram-Unfollow-Bot/releases/latest) and unzip it anywhere, for example your Desktop.
 2. Open the folder and double-click **Instagram Cleanup.exe**.
@@ -86,8 +93,8 @@ Open with the gear button. Changes apply at the next action, even during a run.
 | Setting | Default | Notes |
 |---|---|---|
 | Daily unfollow limit | 100 | Unfollows and re-follows count together. Does not affect scanning. Lower is safer. |
-| Treat as inactive after this many months | 12 | Changing it re-sorts the Review screen without a rescan. |
-| Re-check accounts scanned more than this many days ago | 30 | Controls how much *Scan again* re-does. |
+| Treat as inactive after this many months | 12 | Changing it re-sorts the Review screen without a rescan. At most 1200. |
+| Re-check accounts scanned more than this many days ago | 30 | Controls how much *Scan again* re-does. At most 36500. |
 | Speed | Careful | See the table below. |
 | Theme | Light | Cycle with the Theme button in the header. |
 
@@ -101,7 +108,8 @@ Speed presets:
 
 All delays get a random, long-tailed jitter and occasional longer breaks, and the rest
 cadence is irregular, so the timing does not look mechanical. The exact ranges are the
-`*_seconds` fields in `settings.json` if you want something else.
+`*_seconds` fields in `settings.json` if you want something else. A value there of the
+wrong type or out of range is ignored, and the default is used for that setting.
 
 ## How it works
 
@@ -112,11 +120,12 @@ cadence is irregular, so the timing does not look mechanical. The exact ranges a
   runs resumable across restarts.
 - **The window is a local web page.** A FastAPI server on a random localhost port serves a
   single vanilla-JavaScript page, opened in an app-mode Chromium window with no address bar.
-  Progress streams over server-sent events. Only same-origin requests are accepted.
+  Progress streams over server-sent events. Only same-origin requests
+  addressed to `127.0.0.1` are accepted.
 - **Safety rails.** Refuses to run if a different Instagram account is logged in than the one
   it was set up for; refuses to start a second copy; pauses (rather than guessing) on rate
   limits, lost connections, expired logins, or unexpected page layouts, and resumes by itself
-  once you have logged back in.
+  once you have logged back in. After a restart it waits until you have accepted the warning.
 
 ## Development
 

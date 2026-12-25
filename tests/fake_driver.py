@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from datetime import date
 
-from igcleanup.driver.types import ProfileResult
+from igcleanup.driver.types import ActionFailed, Gone, ProfileResult
 
 
 class FakeDriver:
@@ -56,6 +56,8 @@ class FakeDriver:
 
     async def unfollow(self, username: str) -> None:
         await self._action("unfollow", self.unfollow_errors, username)
+        if isinstance(self.profiles.get(username), Gone):
+            raise ActionFailed("Profile is gone")
 
     async def follow(self, username: str) -> None:
         await self._action("follow", self.follow_errors, username)

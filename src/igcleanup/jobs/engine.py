@@ -9,6 +9,7 @@ from igcleanup.driver.types import (
     Challenged,
     Driver,
     LoggedOut,
+    PageLoadError,
     ParseError,
     RateLimited,
 )
@@ -144,7 +145,8 @@ class BaseJob:
         elif owner != me:
             raise WrongAccount(
                 f"A different Instagram account is logged in (@{me}). This tool was set up for "
-                f"@{owner}. Log in as @{owner}, or press Scan again to start over with @{me}."
+                f"@{owner}. Log in as @{owner}, or switch to @{me} with Start over in Settings "
+                "(that also wipes the scan results and your keep list)."
             )
 
     def request_pause(self) -> None:
@@ -233,6 +235,8 @@ class BaseJob:
             self.set_state("paused", message=MSG_LOGIN)
             with contextlib.suppress(Exception):
                 await self.driver.bring_to_front()
+        except PageLoadError:
+            self.set_state("paused", message=MSG_CONNECTION)
         except RateLimited:
             self.set_state("paused", message=MSG_RATE_LIMITED)
         except Challenged:

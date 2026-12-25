@@ -56,6 +56,7 @@
   input[type=search], input[type=number] { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--input-bg); color:var(--fg); }
   .group input[type=search] { flex:1; }
   .row { display:grid; grid-template-columns:24px 40px 1fr auto auto; gap:10px; align-items:center; padding:8px 16px; border-top:1px solid var(--line); }
+  .row[hidden] { display:none; }  /* display:grid above would keep rows the search hides on screen */
   .row img { width:40px; height:40px; border-radius:50%; background:var(--bar-bg); object-fit:cover; }
   .row a { color:var(--fg); font-weight:600; text-decoration:none; }
   .row .name { color:var(--muted); font-size:14px; }
@@ -153,9 +154,9 @@
     <label for="cap">Daily unfollow limit <span class="help" data-tip="How many unfollows (or re-follows) per day. Instagram blocks accounts that do too many; 100 is a safe number, lower is safer. Scanning is not limited by this. A change applies at the next unfollow, even mid-run.">?</span></label>
     <input type="number" id="cap" min="1">
     <label for="months">Treat as inactive after this many months without a post <span class="help" data-tip="An account whose newest post is older than this counts as inactive.">?</span></label>
-    <input type="number" id="months" min="1">
+    <input type="number" id="months" min="1" max="1200">
     <label for="rescan-days">Re-check accounts scanned more than this many days ago <span class="help" data-tip="When you press Scan again, accounts checked more recently than this keep their result and your ticks; only older ones are looked at again.">?</span></label>
-    <input type="number" id="rescan-days" min="1">
+    <input type="number" id="rescan-days" min="1" max="36500">
     <label for="speed">Speed <span class="help" data-tip="How long the tool waits between profile checks and between unfollows. Careful is the default. Faster settings make it more likely that Instagram notices and restricts the account.">?</span></label>
     <select id="speed">
       <option value="careful">Careful (recommended)</option>

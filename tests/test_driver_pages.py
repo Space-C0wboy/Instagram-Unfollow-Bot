@@ -4,9 +4,17 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from playwright.async_api import Error as PWError
 
 from igcleanup.driver.playwright_driver import PlaywrightDriver
-from igcleanup.driver.types import ActionFailed, Challenged, LoggedOut, Posted, RateLimited
+from igcleanup.driver.types import (
+    ActionFailed,
+    Challenged,
+    LoggedOut,
+    PageLoadError,
+    Posted,
+    RateLimited,
+)
 from tests.fake_page import FakePage
 
 FIXTURES = Path(__file__).parent / "fixtures" / "html"
@@ -76,6 +84,31 @@ async def test_follow_recognises_a_block_shown_after_the_click(reaction, error):
         await driver_on(follow_page(reaction)).follow("alice")
 
 
+OTHER_URL = "https://www.instagram.com/bob/"
+
+
+@pytest.mark.parametrize("action", ["unfollow", "follow"])
+async def test_nothing_is_clicked_if_the_page_moved_to_another_profile(action):
+    page = unfollow_page({}) if action == "unfollow" else follow_page({})
+    driver = driver_on(page)
+
+    async def someone_opens_a_profile():
+        page.url = OTHER_URL
+
+    driver._act_human = someone_opens_a_profile
+    with pytest.raises(PageLoadError):
+        await getattr(driver, action)("alice")
+    assert page.dialog == []
+
+
+async def test_unfollow_is_not_confirmed_if_the_page_moved_to_another_profile():
+    page = unfollow_page({"header": ["Follow"]})
+    page.after["Following"]["url"] = OTHER_URL
+    with pytest.raises(PageLoadError):
+        await driver_on(page).unfollow("alice")
+    assert page.header == ["Following"]
+
+
 def post(day: str) -> str:
     return f'<html><body><time datetime="{day}T12:00:00.000Z"></time></body></html>'
 
@@ -129,3 +162,26 @@ async def test_a_following_list_counts_as_complete_only_when_nobody_is_missing(
     monkeypatch.setattr(d, "_own_username", me)
     assert len([pair async for pair in d.list_following()]) == listed
     assert d.following_complete is complete
+
+
+@pytest.mark.parametrize("action", ["own_username", "inspect", "unfollow", "follow", "list"])
+async def test_a_raw_playwright_error_is_reported_as_a_page_load_error(action):
+    driver = driver_on(FakePage({}))
+
+    async def offline(*args, **kwargs):
+        raise PWError("net::ERR_INTERNET_DISCONNECTED")
+
+    driver._goto = offline  # stands for any Playwright call that nothing closer handles
+
+    async def read_list():
+        return [pair async for pair in driver.list_following()]
+
+    calls = {
+        "own_username": driver.own_username,
+        "inspect": lambda: driver.inspect_profile("alice"),
+        "unfollow": lambda: driver.unfollow("alice"),
+        "follow": lambda: driver.follow("alice"),
+        "list": read_list,
+    }
+    with pytest.raises(PageLoadError):
+        await calls[action]()

@@ -59,8 +59,8 @@ def test_default_selection_and_targets(conn):
     repo.set_result("c", status="gone", checked_at=ts)
     repo.set_result("d", status="error", checked_at=ts)
     repo.apply_default_selection()
-    assert {x.username for x in repo.targets()} == {"a", "c"}
-    repo.set_selected(["b"], True)
+    assert {x.username for x in repo.targets()} == {"a"}
+    repo.set_selected(["b", "c"], True)
     repo.set_selected(["a"], False)
     assert {x.username for x in repo.targets()} == {"b", "c"}
     repo.mark_unfollowed("c", datetime(2026, 1, 2))
@@ -182,7 +182,7 @@ def test_meta_repo(conn):
     assert m.get("owner") is None
 
 
-def test_stale_pending_remove_not_in_and_selection_since(conn):
+def test_stale_pending_remove_not_in_and_selection_of_one_row(conn):
     repo = AccountRepo(conn)
     repo.upsert_following([("fresh", "F"), ("old", "O"), ("err", "E"), ("left", "L")])
     repo.set_result("fresh", status="inactive", checked_at=datetime(2026, 9, 10))
@@ -197,7 +197,7 @@ def test_stale_pending_remove_not_in_and_selection_since(conn):
     assert repo.unchecked_count() == 2
     assert repo.get("fresh").status == "inactive"
     repo.set_result("old", status="inactive", checked_at=datetime(2026, 9, 15))
-    repo.apply_default_selection(since=datetime(2026, 9, 14))
+    repo.apply_default_selection("old")
     assert repo.get("old").selected is True
     assert repo.get("fresh").selected is False  # untouched by the scoped default
     repo.keep("old", datetime(2026, 9, 15))

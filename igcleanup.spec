@@ -23,6 +23,8 @@ a = Analysis(
 # PyInstaller's own playwright hook re-adds the browsers, so filter the analysis result too.
 a.datas = [x for x in a.datas if "chromium_headless_shell" not in str(x[0]) and "chromium_headless_shell" not in str(x[1])]
 a.binaries = [x for x in a.binaries if "chromium_headless_shell" not in str(x[0]) and "chromium_headless_shell" not in str(x[1])]
+# pip and Playwright record this machine's folders in these two, Windows user name included.
+a.datas = [x for x in a.datas if not {"direct_url.json", ".links"} & set(x[0].replace("\\", "/").split("/"))]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Instagram Cleanup",
           console=False, icon="assets/icon.ico")

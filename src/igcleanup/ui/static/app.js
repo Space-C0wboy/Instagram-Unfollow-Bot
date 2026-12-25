@@ -8,7 +8,7 @@ const GROUP_TITLES = {
 const GROUP_HELP = {
   inactive: "Their newest post is older than your inactivity setting. Ticked by default.",
   never_posted: "Accounts with no posts at all, such as friends who only watch. Unticked by default so you decide.",
-  gone: "Instagram no longer shows this account: deleted or deactivated. Ticked by default.",
+  gone: "Instagram no longer shows this account: deleted or deactivated. Unticked by default: the tool cannot unfollow an account that has no page.",
   error: "The tool could not read this profile. Nothing is guessed; check it yourself before deciding.",
   kept: "Accounts you chose to keep. They are never unfollowed, even after a new scan.",
 };
@@ -55,6 +55,7 @@ function askDialog(text, { cancel = true } = {}) {
 const notify = (text) => askDialog(text, { cancel: false });
 const ERROR_TEXT = {
   not_logged_in: "Please log in first.",
+  terms_not_accepted: "Reload this window and accept the terms first.",
   job_paused: "Finish or resume the paused job first.",
   not_found: "That backup file no longer exists.",
   nothing_selected: "Nothing is selected.",
@@ -169,13 +170,17 @@ async function refresh() {
   renderHome();
 }
 
-$("terms-agree").onclick = () => { termsAccepted = true; refresh(); };
+$("terms-agree").onclick = async () => {
+  try { await api("POST", "/api/terms/accept"); } catch (e) { return notify(errorText(e)); }
+  termsAccepted = true;
+  refresh();
+};
 $("terms-decline").onclick = async () => {
   $("terms-decline").disabled = true;
   $("terms-decline").textContent = "Closing...";
   try { await api("POST", "/api/quit"); } catch (e) { /* the server is going away */ }
 };
-$("terms-open").onclick = () => api("POST", "/api/open_terms").catch(() => {});
+$("terms-open").onclick = () => api("POST", "/api/open_terms").catch((e) => notify(errorText(e)));
 
 $("welcome-ok").onclick = async () => {
   if (welcomeReturnsToSettings) { welcomeReturnsToSettings = false; return $("gear").click(); }
@@ -443,10 +448,13 @@ async function openReview() {
   show("review");
 }
 // Only the rows the search box leaves on screen.
+const shownRows = (box) => [...box.querySelectorAll(".row:not([hidden])")];
+const tickRows = (rows, value) => rows.forEach((r) => r.querySelector("input[type=checkbox]").checked = value);
+
 async function setGroupSelection(details, value) {
-  const rows = [...details.querySelectorAll(".row:not([hidden])")];
+  const rows = shownRows(details);
   await api("POST", "/api/selection", { usernames: rows.map((r) => r.dataset.username), selected: value });
-  rows.forEach((r) => r.querySelector("input[type=checkbox]").checked = value);
+  tickRows(rows, value);
 }
 
 // `remote: false` keeps the checkbox local (used by the Restore screen); the Review
@@ -477,7 +485,7 @@ function rowEl(a, { remote = true, keep = null } = {}) {
   link.href = "#";
   link.dataset.open = a.username;
   link.textContent = "@" + a.username;
-  link.onclick = (e) => { e.preventDefault(); api("POST", `/api/open/${a.username}`); };
+  link.onclick = (e) => { e.preventDefault(); api("POST", `/api/open/${a.username}`).catch((err) => notify(errorText(err))); };
   const name = document.createElement("div");
   name.className = "name";
   name.textContent = a.display_name || "";
@@ -623,8 +631,8 @@ $("restore-search").oninput = () => {
   const q = $("restore-search").value.toLowerCase();
   $("restore-rows").querySelectorAll(".row").forEach((r) => r.hidden = q && !r.dataset.search.includes(q));
 };
-$("restore-check-all").onclick = () => $("restore-rows").querySelectorAll("input[type=checkbox]").forEach((c) => c.checked = true);
-$("restore-uncheck-all").onclick = () => $("restore-rows").querySelectorAll("input[type=checkbox]").forEach((c) => c.checked = false);
+$("restore-check-all").onclick = () => tickRows(shownRows($("restore-rows")), true);
+$("restore-uncheck-all").onclick = () => tickRows(shownRows($("restore-rows")), false);
 $("restore-back").onclick = () => { restoreName = null; $("gear").click(); };
 $("restore-selected").onclick = async () => {
   const usernames = Array.from($("restore-rows").querySelectorAll(".row"))
@@ -653,7 +661,7 @@ $("save-settings").onclick = async () => {
     });
     savedSettings = null;
     refresh();
-  } catch (e) { notify("All three numbers must be 1 or more."); }
+  } catch (e) { notify("All three numbers must be 1 or more. Months can be at most 1200 and days at most 36500."); }
 };
 $("cancel-settings").onclick = leaveSettings;
 $("start-over").onclick = async () => {

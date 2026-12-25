@@ -253,6 +253,7 @@ async def test_wrong_account_fails_with_clear_message(tmp_path: Path):
     await make_job(conn, driver, job2.id).run()
     j = JobRepo(conn).get(job2.id)
     assert j.state == "failed" and "@someone_else" in j.message and "@owner_one" in j.message
+    assert "Start over in Settings" in j.message
     assert driver.calls == []
 
 

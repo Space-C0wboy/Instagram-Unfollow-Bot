@@ -1,4 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+
+import pytest
 
 from igcleanup.driver.types import (
     Gone,
@@ -65,7 +67,7 @@ async def test_full_scan_classifies_and_applies_default_selection():
     }
     j = JobRepo(conn).get(job.job_id)
     assert (j.state, j.done, j.total) == ("done", 4, 4)
-    assert {a.username for a in AccountRepo(conn).targets()} == {"gone", "old"}
+    assert {a.username for a in AccountRepo(conn).targets()} == {"old"}
     assert AccountRepo(conn).get("old").post_count == 5
 
 
@@ -262,7 +264,7 @@ async def test_refresh_scan_keeps_recent_rows_and_rechecks_stale_ones():
     assert repo.get("unfollowed_by_her") is None
     assert repo.get("recent").selected is False and repo.get("recent").status == "inactive"
     assert repo.get("stale").status == "inactive" and repo.get("stale").selected is True
-    assert repo.get("newbie").status == "gone" and repo.get("newbie").selected is True
+    assert repo.get("newbie").status == "gone" and repo.get("newbie").selected is False
     assert jobs.get(job_row.id).state == "done"
 
 
@@ -351,7 +353,8 @@ async def test_listing_that_dies_partway_is_redone_on_resume():
     )
     job = scan_job(conn, driver)
     await job.run()
-    assert JobRepo(conn).get(job.job_id).state == "failed"
+    stopped = JobRepo(conn).get(job.job_id)
+    assert (stopped.state, stopped.message) == ("paused", MSG_CONNECTION)
 
     again = scan_job(conn, driver, job_id=job.job_id)
     await again.run()
@@ -380,5 +383,60 @@ async def test_scan_again_keeps_saved_results_when_the_list_is_short():
     job.refresh = True
     await job.run()
     assert JobRepo(conn).get(row.id).state == "done"
+    assert "missing from it were kept: 1." in JobRepo(conn).get(row.id).message
     assert repo.get("missing").status == "inactive"
     assert repo.get("missing").selected is False  # the user's own choice is still there
+
+
+@pytest.mark.parametrize("age", [0, 45], ids=["fresh", "due-for-recheck"])
+async def test_scan_again_brings_back_an_account_followed_again_unticked(age):
+    conn = connect(":memory:")
+    repo = AccountRepo(conn)
+    repo.upsert_following([("restored", "R"), ("ticked", "T")])
+    for u in ("restored", "ticked"):
+        repo.set_result(u, status="inactive", checked_at=datetime.now() - timedelta(days=age))
+    repo.set_selected(["restored", "ticked"], True)
+    repo.mark_unfollowed("restored", datetime.now())
+    old = Posted(date(2024, 1, 1), 5, "p")
+    driver = FakeDriver(
+        following=[("restored", "R"), ("ticked", "T")], profiles={"restored": old, "ticked": old}
+    )
+    row = JobRepo(conn).create("scan", total=2, source="refresh")
+    job = scan_job(conn, driver, job_id=row.id)
+    job.refresh = True
+    await job.run()
+    assert repo.get("restored").unfollowed_at is None
+    assert repo.get("restored").status == "inactive"
+    assert repo.get("restored").selected is False
+    assert repo.get("ticked").selected is True
+    assert [a.username for a in repo.targets()] == ["ticked"]
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["resume", "stop-then-continue"])
+async def test_accounts_checked_before_a_pause_get_their_default_tick(stopped):
+    conn = connect(":memory:")
+    repo = AccountRepo(conn)
+    names = ["a", "b", "c", "d", "e"]
+    repo.upsert_following([(n, n) for n in names])
+    repo.set_selected(["c", "d"], True)  # ticked after an earlier scan, now queued again
+    old = Posted(date(2024, 1, 1), 1, None)
+    driver = FakeDriver(
+        following=[(n, n) for n in names],
+        profiles={
+            "a": old,
+            "b": old,
+            "c": NeverPosted(profile_pic_url="p"),
+            "d": ParseError(),
+            "e": [RateLimited(), old],
+        },
+    )
+    job = scan_job(conn, driver)
+    await job.run()
+    assert JobRepo(conn).get(job.job_id).state == "paused"
+    repo.set_selected(["b"], False)  # the user's own choice during the pause
+
+    # "Stop this run" then "Continue scan" is a new job; Resume runs the same one again.
+    again = scan_job(conn, driver, job_id=None if stopped else job.job_id)
+    await again.run()
+    assert JobRepo(conn).get(again.job_id).state == "done"
+    assert {a.username for a in repo.all() if a.selected} == {"a", "e"}

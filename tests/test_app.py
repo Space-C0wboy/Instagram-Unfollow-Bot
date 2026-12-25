@@ -37,6 +37,7 @@ def make_ctx(tmp_path: Path, driver=None, logged_in=True) -> AppContext:
         login_ready=asyncio.Event(),
         now=lambda: NOW,
         today=lambda: NOW.date(),
+        terms_accepted=True,
     )
     if logged_in:
         ctx.login_ready.set()
@@ -48,7 +49,7 @@ def client_factory(tmp_path):
     def _make(driver=None, logged_in=True):
         ctx = make_ctx(tmp_path, driver, logged_in)
         app = create_app(ctx)
-        return AsyncClient(transport=ASGITransport(app=app), base_url="http://t"), ctx
+        return AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1"), ctx
 
     return _make
 
@@ -81,11 +82,12 @@ async def test_scan_start_runs_to_done_and_review_groups(client_factory):
     await ctx.runner.wait()
     state = (await client.get("/api/state")).json()
     assert state["latest_scan"]["state"] == "done"
-    assert state["targets_remaining"] == 2
+    assert state["targets_remaining"] == 1  # the gone one is not ticked
     review = (await client.get("/api/review")).json()
     assert [a["username"] for a in review["groups"]["inactive"]] == ["old"]
     assert [a["username"] for a in review["groups"]["gone"]] == ["gone"]
     assert review["groups"]["inactive"][0]["selected"] is True
+    assert review["groups"]["gone"][0]["selected"] is False
 
 
 async def test_scan_refused_when_not_logged_in(client_factory):
@@ -95,7 +97,8 @@ async def test_scan_refused_when_not_logged_in(client_factory):
 
 
 async def test_selection_and_unfollow_flow(client_factory, tmp_path):
-    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": Gone(), "b": Gone()})
+    old = Posted(date(2024, 1, 1), 1, None)
+    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": old, "b": old})
     client, ctx = client_factory(driver)
     await client.post("/api/scan/start", json={"rescan": False})
     await ctx.runner.wait()
@@ -107,7 +110,7 @@ async def test_selection_and_unfollow_flow(client_factory, tmp_path):
     await ctx.runner.wait()
     assert driver.calls[-1] == ("unfollow", "a")
     review = (await client.get("/api/review")).json()
-    assert [a["username"] for a in review["groups"]["gone"]] == ["b"]
+    assert [a["username"] for a in review["groups"]["inactive"]] == ["b"]
 
 
 async def test_unfollow_with_nothing_selected_is_400(client_factory):
@@ -201,6 +204,31 @@ async def test_watch_login_resumes_paused_job(tmp_path):
     assert AccountRepo(ctx.conn).get("a").status == "gone"
 
 
+async def test_nothing_runs_until_terms_are_accepted(client_factory):
+    client, ctx = client_factory(FakeDriver(following=[("a", "A")], profiles={"a": Gone()}))
+    ctx.terms_accepted = False
+    ctx.backups_dir.mkdir()
+    (ctx.backups_dir / "b.csv").write_text("username\n", encoding="utf-8")
+    job = JobRepo(ctx.conn).create("scan", total=0)
+    JobRepo(ctx.conn).update(job.id, state="paused", message=MSG_LOGIN)
+    task = asyncio.create_task(watch_login(ctx, interval=0.01))
+    await asyncio.sleep(0.05)
+    assert JobRepo(ctx.conn).get(job.id).state == "paused"
+    for url in ("/api/scan/start", "/api/jobs/resume"):
+        r = await client.post(url, json={})
+        assert (r.status_code, r.json()["error"]) == (409, "terms_not_accepted"), url
+    JobRepo(ctx.conn).update(job.id, state="done")
+    for url in ("/api/unfollow/start", "/api/restore/start"):
+        r = await client.post(url, json={"name": "b.csv"})
+        assert (r.status_code, r.json()["error"]) == (409, "terms_not_accepted"), url
+    JobRepo(ctx.conn).update(job.id, state="paused")
+    assert (await client.post("/api/terms/accept")).status_code == 200
+    await asyncio.sleep(0.05)
+    await ctx.runner.wait()
+    task.cancel()
+    assert JobRepo(ctx.conn).get(job.id).state == "done"
+
+
 class _FlakyLoginDriver(FakeDriver):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -248,6 +276,18 @@ async def test_cross_origin_post_is_forbidden(client_factory):
     r = await client.post("/api/jobs/pause", headers={"Origin": "http://evil.example"})
     assert r.status_code == 403
     assert r.json() == {"error": "forbidden"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/api/state"), ("GET", "/static/app.js"), ("POST", "/api/jobs/pause")],
+)
+async def test_rebound_host_is_refused(client_factory, method, path):
+    client, _ = client_factory()
+    assert (await client.request(method, path)).status_code == 200
+    # DNS rebinding: Origin and Host both name the attacker's domain, so they match each other.
+    evil = {"Host": "evil.example:5000", "Origin": "http://evil.example:5000"}
+    assert (await client.request(method, path, headers=evil)).status_code == 400
 
 
 async def test_scan_start_refuses_while_other_job_paused(client_factory):
@@ -308,20 +348,21 @@ async def test_avatars_are_served(tmp_path):
     ctx.avatars_dir = tmp_path / "avatars"
     app = create_app(ctx)
     (ctx.avatars_dir / "someone.jpg").write_bytes(b"jpeg")
-    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://t")
+    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1")
     r = await client.get("/avatars/someone.jpg")
     assert r.status_code == 200 and r.content == b"jpeg"
 
 
 async def test_keep_routes_and_review_group(client_factory):
-    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": Gone(), "b": Gone()})
+    old = Posted(date(2024, 1, 1), 1, None)
+    driver = FakeDriver(following=[("a", "A"), ("b", "B")], profiles={"a": old, "b": old})
     client, ctx = client_factory(driver)
     await client.post("/api/scan/start", json={"rescan": False})
     await ctx.runner.wait()
     assert (await client.post("/api/keep", json={"username": "a", "kept": True})).status_code == 200
     review = (await client.get("/api/review")).json()
     assert [x["username"] for x in review["groups"]["kept"]] == ["a"]
-    assert [x["username"] for x in review["groups"]["gone"]] == ["b"]
+    assert [x["username"] for x in review["groups"]["inactive"]] == ["b"]
     assert (await client.get("/api/state")).json()["targets_remaining"] == 1
     assert (
         await client.post("/api/keep", json={"username": "a", "kept": "yes"})
@@ -444,6 +485,13 @@ async def test_settings_rescan_days_round_trip(client_factory):
         json={"daily_action_cap": 100, "inactivity_months": 12, "rescan_after_days": 0},
     )
     assert r.status_code == 422
+    for months, days in ((1201, 7), (12, 36501)):
+        r = await client.put(
+            "/api/settings",
+            json={"daily_action_cap": 100, "inactivity_months": months, "rescan_after_days": days},
+        )
+        assert r.status_code == 422
+    assert ctx.settings.rescan_after_days == 7
 
 
 async def test_state_reports_unchecked_and_review_shows_checked_date(client_factory):
@@ -491,6 +539,19 @@ async def test_settings_speed_and_quit(client_factory):
     assert (await client.post("/api/quit")).status_code == 200 and closed == [True]
     assert (await client.post("/api/open_terms")).status_code == 200
     assert ctx.driver.calls[-1][0] == "open_url"
+
+
+async def test_the_instagram_page_is_left_alone_while_a_job_runs(client_factory):
+    driver = FakeDriver(following=[("a", "A")], profiles={"a": Gone()})
+    client, ctx = client_factory(driver)
+    await client.post("/api/scan/start", json={"rescan": False})
+    assert ctx.runner.is_running()
+    for url in ("/api/open/someone", "/api/open_terms"):
+        r = await client.post(url)
+        assert (r.status_code, r.json()["error"]) == (409, "busy")
+    await ctx.runner.wait()
+    assert not [c for c in driver.calls if c[0] in ("open", "open_url")]
+    assert (await client.post("/api/open/someone")).status_code == 200
 
 
 async def test_after_a_stopped_rescan_only_accounts_on_the_review_screen_are_unfollowed(
@@ -541,6 +602,19 @@ def test_an_unfollow_can_only_be_started_from_the_review_screen():
         .split("</section>")[0]
     )
     assert 'id="unfollow-selected"' in review
+
+
+def test_check_all_and_uncheck_all_act_only_on_the_rows_the_search_shows():
+    static = Path(__file__).parent.parent / "src/igcleanup/ui/static"
+    js = (static / "app.js").read_text("utf-8")
+    assert 'querySelectorAll(".row:not([hidden])")' in js
+    assert "const rows = shownRows(details);" in js
+    for button, value in (("restore-check-all", "true"), ("restore-uncheck-all", "false")):
+        assert (
+            f'$("{button}").onclick = () => tickRows(shownRows($("restore-rows")), {value});' in js
+        )
+    # .row is display:grid, which beats the hidden attribute unless this rule is there.
+    assert ".row[hidden] { display:none; }" in (static / "index.html").read_text("utf-8")
 
 
 async def test_summary_counts_only_the_accounts_that_were_really_unfollowed(client_factory):
