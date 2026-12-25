@@ -60,12 +60,28 @@ class ScanJob(BaseJob):
         if batch:
             self.accounts.upsert_following(batch)
         self.meta.delete("listing_incomplete")
+        warnings = [getattr(self.driver, "following_warning", None)]
         if self.refresh:
             if self.driver.following_complete:  # else absent does not mean unfollowed
                 self.accounts.remove_not_in(listed)
+            else:
+                seen = set(listed)
+                kept = sum(
+                    a.username not in seen and a.unfollowed_at is None for a in self.accounts.all()
+                )
+                if kept:
+                    warnings.append(
+                        "Instagram's list came up short of its own count, so saved accounts "
+                        f"missing from it were kept: {kept:,}. "
+                        "You may no longer follow some of them."
+                    )
             cutoff = self.now() - timedelta(days=max(1, self.settings.rescan_after_days))
             self.accounts.mark_stale_pending(cutoff)
             self.meta.set("refresh_listed", str(self.job_id))
+        if warning := " ".join(filter(None, warnings)):
+            self.meta.set("scan_warning", warning)
+        else:
+            self.meta.delete("scan_warning")
         self.set_state("running", total=self.accounts.count(), message=None)
         return False
 
@@ -79,11 +95,6 @@ class ScanJob(BaseJob):
         ):
             if await self._collect_following():
                 return
-            warning = getattr(self.driver, "following_warning", None)
-            if warning:
-                self.meta.set("scan_warning", warning)
-            else:
-                self.meta.delete("scan_warning")
 
         threshold = months_ago(self.today(), self.settings.inactivity_months)
         pending = self.accounts.pending_usernames()

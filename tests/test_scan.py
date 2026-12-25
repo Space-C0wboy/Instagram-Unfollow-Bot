@@ -383,6 +383,7 @@ async def test_scan_again_keeps_saved_results_when_the_list_is_short():
     job.refresh = True
     await job.run()
     assert JobRepo(conn).get(row.id).state == "done"
+    assert "missing from it were kept: 1." in JobRepo(conn).get(row.id).message
     assert repo.get("missing").status == "inactive"
     assert repo.get("missing").selected is False  # the user's own choice is still there
 
