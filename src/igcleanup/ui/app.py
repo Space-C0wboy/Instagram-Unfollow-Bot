@@ -19,7 +19,7 @@ from igcleanup.jobs.progress import ProgressBus
 from igcleanup.jobs.restore import RestoreJob, prepare_restore
 from igcleanup.jobs.scan import ScanJob
 from igcleanup.jobs.unfollow import UnfollowJob, prepare_unfollow
-from igcleanup.settings import SPEED_PRESETS, Settings, save_settings, with_speed
+from igcleanup.settings import MAX_VALUES, SPEED_PRESETS, Settings, save_settings, with_speed
 from igcleanup.storage.accounts import Account, AccountRepo
 from igcleanup.storage.backup import list_backups, read_backup
 from igcleanup.storage.jobs import EventRepo, Job, JobRepo
@@ -47,6 +47,7 @@ class AppContext:
     notifier: Callable[[str, str], None] | None = None
     activity_log: Path | None = None
     on_quit: Callable[[], None] | None = None
+    terms_accepted: bool = False  # per launch, never saved
 
 
 def build_job(ctx: AppContext, job: Job) -> BaseJob:
@@ -112,7 +113,7 @@ async def watch_login(ctx: AppContext, interval: float = 5.0) -> None:
     while True:
         await asyncio.sleep(interval)
         try:
-            if ctx.runner.is_running():
+            if ctx.runner.is_running() or not ctx.terms_accepted:
                 continue
             active = jobs.active()
             if active and active.state == "paused" and active.message == MSG_LOGIN:
@@ -153,6 +154,13 @@ def create_app(ctx: AppContext) -> FastAPI:
             return JSONResponse({"error": "job_paused"}, status_code=409)
         return None
 
+    def not_ready() -> JSONResponse | None:
+        if not ctx.terms_accepted:
+            return JSONResponse({"error": "terms_not_accepted"}, status_code=409)
+        if not ctx.login_ready.is_set():
+            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        return None
+
     @app.get("/")
     async def index():
         return FileResponse(STATIC / "index.html")
@@ -188,8 +196,8 @@ def create_app(ctx: AppContext) -> FastAPI:
         body = await request.json()
         if ctx.runner.is_running():
             return busy()
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         active = jobs.active()
         rescan = bool(body.get("rescan"))
         if active is not None and active.type != "scan" and active.state == "paused" and not rescan:
@@ -237,8 +245,8 @@ def create_app(ctx: AppContext) -> FastAPI:
         active = jobs.active()
         if active is None or active.state != "paused":
             return JSONResponse({"error": "nothing_to_resume"}, status_code=404)
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         ctx.runner.start(build_job(ctx, active))
         return {"job_id": active.id}
 
@@ -312,8 +320,8 @@ def create_app(ctx: AppContext) -> FastAPI:
             return busy()
         if (refused := paused_job()) is not None:
             return refused
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         try:
             job, path = prepare_unfollow(ctx.conn, ctx.backups_dir, ctx.now)
         except ValueError:
@@ -339,7 +347,11 @@ def create_app(ctx: AppContext) -> FastAPI:
         ok = all(
             isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in (cap, months, days)
         )
-        if not ok:
+        if (
+            not ok
+            or months > MAX_VALUES["inactivity_months"]
+            or days > MAX_VALUES["rescan_after_days"]
+        ):
             return JSONResponse({"error": "invalid"}, status_code=422)
         speed = body.get("speed", ctx.settings.speed)
         if speed not in SPEED_PRESETS:
@@ -352,6 +364,11 @@ def create_app(ctx: AppContext) -> FastAPI:
         save_settings(ctx.settings_path, ctx.settings)
         return await get_settings()
 
+    @app.post("/api/terms/accept")
+    async def accept_terms():
+        ctx.terms_accepted = True
+        return {"ok": True}
+
     @app.post("/api/quit")
     async def quit_app():
         """Declined the terms, or otherwise asked to close: shut the whole app down."""
@@ -361,6 +378,8 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     @app.post("/api/open_terms")
     async def open_terms():
+        if ctx.runner.is_running():  # jobs share the one Instagram page
+            return busy()
         await ctx.driver.open_url(TERMS_URL)
         return {"ok": True}
 
@@ -425,8 +444,8 @@ def create_app(ctx: AppContext) -> FastAPI:
             return busy()
         if (refused := paused_job()) is not None:
             return refused
-        if not ctx.login_ready.is_set():
-            return JSONResponse({"error": "not_logged_in"}, status_code=409)
+        if (refused := not_ready()) is not None:
+            return refused
         try:
             job = prepare_restore(ctx.conn, path, ctx.now, usernames)
         except ValueError:
@@ -436,6 +455,8 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     @app.post("/api/open/{username}")
     async def open_profile(username: str):
+        if ctx.runner.is_running():
+            return busy()
         await ctx.driver.open_profile(username)
         return {"ok": True}
 

@@ -1,11 +1,12 @@
 import asyncio
 import contextlib
+import functools
 import random
 import re
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import (
     BrowserContext,
@@ -44,6 +45,19 @@ from igcleanup.driver.types import (
 BASE = "https://www.instagram.com"
 NAV_TIMEOUT_MS = 30_000
 SCROLL_IDLE_ROUNDS = 5
+
+
+def _page_errors(method):
+    """A Playwright failure nothing closer handled is a PageLoadError, which pauses the job."""
+
+    @functools.wraps(method)
+    async def wrapped(*args, **kwargs):
+        try:
+            return await method(*args, **kwargs)
+        except PWError as exc:  # PWTimeout is a subclass
+            raise PageLoadError(str(exc)) from exc
+
+    return wrapped
 
 
 class PlaywrightDriver:
@@ -145,10 +159,14 @@ class PlaywrightDriver:
                     await self.page.mouse.wheel(0, -random.randint(80, 300))
                     await self.page.wait_for_timeout(random.randint(200, 700))
 
-    async def _click_like_a_person(self, locator) -> None:
+    async def _click_like_a_person(self, locator, username: str) -> None:
+        """Click, but only while `username`'s profile is still the page on screen."""
         with contextlib.suppress(PWTimeout, PWError):
             await locator.hover(timeout=5_000)
             await self.page.wait_for_timeout(random.randint(250, 900))
+        if urlsplit(self.page.url).path.strip("/").casefold() != username.casefold():
+            # Not this account's failure: PageLoadError leaves it to be tried again.
+            raise PageLoadError(f"The page moved away from @{username} before the click")
         await locator.click(timeout=10_000)
 
     async def is_logged_in(self) -> bool:
@@ -190,6 +208,7 @@ class PlaywrightDriver:
             await self._goto(f"{BASE}/{username}/")
         await self.bring_to_front()
 
+    @_page_errors
     async def own_username(self) -> str:
         return await self._own_username()
 
@@ -209,6 +228,15 @@ class PlaywrightDriver:
         return href
 
     async def list_following(self) -> AsyncIterator[tuple[str, str]]:
+        try:
+            # aclosing: a pause closes the dialog now, not at garbage collection.
+            async with contextlib.aclosing(self._read_following()) as pairs:
+                async for pair in pairs:
+                    yield pair
+        except PWError as exc:
+            raise PageLoadError(str(exc)) from exc
+
+    async def _read_following(self) -> AsyncIterator[tuple[str, str]]:
         me = await self._own_username()
         await self._goto(f"{BASE}/{me}/")
         expected = parse_following_count(await self.page.content())
@@ -279,6 +307,7 @@ class PlaywrightDriver:
         await self._goto(urljoin(BASE, href))
         return parse_post_datetime(await self.page.content())
 
+    @_page_errors
     async def inspect_profile(self, username: str, stale_before: date = date.max) -> ProfileResult:
         """Read a profile. Pinned posts are only opened if the rest are older than `stale_before`."""
         state = await self._goto(f"{BASE}/{username}/")
@@ -323,6 +352,7 @@ class PlaywrightDriver:
     async def _button_with_text(self, texts: tuple[str, ...]):
         return await self._button_in(self.page.locator(S.PROFILE_HEADER), texts)
 
+    @_page_errors
     async def unfollow(self, username: str) -> None:
         state = await self._goto(f"{BASE}/{username}/")
         if state == "gone":
@@ -341,7 +371,7 @@ class PlaywrightDriver:
                 return  # already not following
             raise ParseError("No follow state button found")
         await self._act_human()
-        await self._click_like_a_person(btn)
+        await self._click_like_a_person(btn, username)
         try:
             dialog = self.page.locator(S.DIALOG).last
             await dialog.wait_for(timeout=10_000)
@@ -354,7 +384,7 @@ class PlaywrightDriver:
             if confirm is None:
                 await self._check_page()
                 raise ActionFailed("Unfollow confirmation did not appear")
-            await self._click_like_a_person(confirm)
+            await self._click_like_a_person(confirm, username)
         except (PWTimeout, PWError) as exc:
             await self._check_page()
             raise ActionFailed("Unfollow confirmation did not appear") from exc
@@ -363,6 +393,7 @@ class PlaywrightDriver:
         if not await self._button_with_text(S.FOLLOW_BUTTON_TEXTS):
             raise ActionFailed("Button did not change to Follow")
 
+    @_page_errors
     async def follow(self, username: str) -> None:
         state = await self._goto(f"{BASE}/{username}/")
         if state == "gone":
@@ -381,7 +412,7 @@ class PlaywrightDriver:
                 return  # already following
             raise ParseError("No follow state button found")
         await self._act_human()
-        await self._click_like_a_person(btn)
+        await self._click_like_a_person(btn, username)
         await self.page.wait_for_timeout(1500)
         await self._check_page()
         if not await self._button_with_text(S.FOLLOWING_BUTTON_TEXTS):

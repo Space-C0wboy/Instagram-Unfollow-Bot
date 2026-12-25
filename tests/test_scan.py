@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -353,7 +353,8 @@ async def test_listing_that_dies_partway_is_redone_on_resume():
     )
     job = scan_job(conn, driver)
     await job.run()
-    assert JobRepo(conn).get(job.job_id).state == "failed"
+    stopped = JobRepo(conn).get(job.job_id)
+    assert (stopped.state, stopped.message) == ("paused", MSG_CONNECTION)
 
     again = scan_job(conn, driver, job_id=job.job_id)
     await again.run()
@@ -382,8 +383,33 @@ async def test_scan_again_keeps_saved_results_when_the_list_is_short():
     job.refresh = True
     await job.run()
     assert JobRepo(conn).get(row.id).state == "done"
+    assert "missing from it were kept: 1." in JobRepo(conn).get(row.id).message
     assert repo.get("missing").status == "inactive"
     assert repo.get("missing").selected is False  # the user's own choice is still there
+
+
+@pytest.mark.parametrize("age", [0, 45], ids=["fresh", "due-for-recheck"])
+async def test_scan_again_brings_back_an_account_followed_again_unticked(age):
+    conn = connect(":memory:")
+    repo = AccountRepo(conn)
+    repo.upsert_following([("restored", "R"), ("ticked", "T")])
+    for u in ("restored", "ticked"):
+        repo.set_result(u, status="inactive", checked_at=datetime.now() - timedelta(days=age))
+    repo.set_selected(["restored", "ticked"], True)
+    repo.mark_unfollowed("restored", datetime.now())
+    old = Posted(date(2024, 1, 1), 5, "p")
+    driver = FakeDriver(
+        following=[("restored", "R"), ("ticked", "T")], profiles={"restored": old, "ticked": old}
+    )
+    row = JobRepo(conn).create("scan", total=2, source="refresh")
+    job = scan_job(conn, driver, job_id=row.id)
+    job.refresh = True
+    await job.run()
+    assert repo.get("restored").unfollowed_at is None
+    assert repo.get("restored").status == "inactive"
+    assert repo.get("restored").selected is False
+    assert repo.get("ticked").selected is True
+    assert [a.username for a in repo.targets()] == ["ticked"]
 
 
 @pytest.mark.parametrize("stopped", [False, True], ids=["resume", "stop-then-continue"])

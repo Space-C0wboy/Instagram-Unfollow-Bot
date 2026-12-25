@@ -55,6 +55,7 @@ function askDialog(text, { cancel = true } = {}) {
 const notify = (text) => askDialog(text, { cancel: false });
 const ERROR_TEXT = {
   not_logged_in: "Please log in first.",
+  terms_not_accepted: "Reload this window and accept the terms first.",
   job_paused: "Finish or resume the paused job first.",
   not_found: "That backup file no longer exists.",
   nothing_selected: "Nothing is selected.",
@@ -169,13 +170,17 @@ async function refresh() {
   renderHome();
 }
 
-$("terms-agree").onclick = () => { termsAccepted = true; refresh(); };
+$("terms-agree").onclick = async () => {
+  try { await api("POST", "/api/terms/accept"); } catch (e) { return notify(errorText(e)); }
+  termsAccepted = true;
+  refresh();
+};
 $("terms-decline").onclick = async () => {
   $("terms-decline").disabled = true;
   $("terms-decline").textContent = "Closing...";
   try { await api("POST", "/api/quit"); } catch (e) { /* the server is going away */ }
 };
-$("terms-open").onclick = () => api("POST", "/api/open_terms").catch(() => {});
+$("terms-open").onclick = () => api("POST", "/api/open_terms").catch((e) => notify(errorText(e)));
 
 $("welcome-ok").onclick = async () => {
   if (welcomeReturnsToSettings) { welcomeReturnsToSettings = false; return $("gear").click(); }
@@ -480,7 +485,7 @@ function rowEl(a, { remote = true, keep = null } = {}) {
   link.href = "#";
   link.dataset.open = a.username;
   link.textContent = "@" + a.username;
-  link.onclick = (e) => { e.preventDefault(); api("POST", `/api/open/${a.username}`); };
+  link.onclick = (e) => { e.preventDefault(); api("POST", `/api/open/${a.username}`).catch((err) => notify(errorText(err))); };
   const name = document.createElement("div");
   name.className = "name";
   name.textContent = a.display_name || "";
@@ -656,7 +661,7 @@ $("save-settings").onclick = async () => {
     });
     savedSettings = null;
     refresh();
-  } catch (e) { notify("All three numbers must be 1 or more."); }
+  } catch (e) { notify("All three numbers must be 1 or more. Months can be at most 1200 and days at most 36500."); }
 };
 $("cancel-settings").onclick = leaveSettings;
 $("start-over").onclick = async () => {

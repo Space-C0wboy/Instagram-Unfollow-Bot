@@ -37,6 +37,7 @@ def make_ctx(tmp_path: Path, driver=None, logged_in=True) -> AppContext:
         login_ready=asyncio.Event(),
         now=lambda: NOW,
         today=lambda: NOW.date(),
+        terms_accepted=True,
     )
     if logged_in:
         ctx.login_ready.set()
@@ -201,6 +202,31 @@ async def test_watch_login_resumes_paused_job(tmp_path):
     task.cancel()
     assert JobRepo(ctx.conn).get(job.id).state == "done"
     assert AccountRepo(ctx.conn).get("a").status == "gone"
+
+
+async def test_nothing_runs_until_terms_are_accepted(client_factory):
+    client, ctx = client_factory(FakeDriver(following=[("a", "A")], profiles={"a": Gone()}))
+    ctx.terms_accepted = False
+    ctx.backups_dir.mkdir()
+    (ctx.backups_dir / "b.csv").write_text("username\n", encoding="utf-8")
+    job = JobRepo(ctx.conn).create("scan", total=0)
+    JobRepo(ctx.conn).update(job.id, state="paused", message=MSG_LOGIN)
+    task = asyncio.create_task(watch_login(ctx, interval=0.01))
+    await asyncio.sleep(0.05)
+    assert JobRepo(ctx.conn).get(job.id).state == "paused"
+    for url in ("/api/scan/start", "/api/jobs/resume"):
+        r = await client.post(url, json={})
+        assert (r.status_code, r.json()["error"]) == (409, "terms_not_accepted"), url
+    JobRepo(ctx.conn).update(job.id, state="done")
+    for url in ("/api/unfollow/start", "/api/restore/start"):
+        r = await client.post(url, json={"name": "b.csv"})
+        assert (r.status_code, r.json()["error"]) == (409, "terms_not_accepted"), url
+    JobRepo(ctx.conn).update(job.id, state="paused")
+    assert (await client.post("/api/terms/accept")).status_code == 200
+    await asyncio.sleep(0.05)
+    await ctx.runner.wait()
+    task.cancel()
+    assert JobRepo(ctx.conn).get(job.id).state == "done"
 
 
 class _FlakyLoginDriver(FakeDriver):
@@ -459,6 +485,13 @@ async def test_settings_rescan_days_round_trip(client_factory):
         json={"daily_action_cap": 100, "inactivity_months": 12, "rescan_after_days": 0},
     )
     assert r.status_code == 422
+    for months, days in ((1201, 7), (12, 36501)):
+        r = await client.put(
+            "/api/settings",
+            json={"daily_action_cap": 100, "inactivity_months": months, "rescan_after_days": days},
+        )
+        assert r.status_code == 422
+    assert ctx.settings.rescan_after_days == 7
 
 
 async def test_state_reports_unchecked_and_review_shows_checked_date(client_factory):
@@ -506,6 +539,19 @@ async def test_settings_speed_and_quit(client_factory):
     assert (await client.post("/api/quit")).status_code == 200 and closed == [True]
     assert (await client.post("/api/open_terms")).status_code == 200
     assert ctx.driver.calls[-1][0] == "open_url"
+
+
+async def test_the_instagram_page_is_left_alone_while_a_job_runs(client_factory):
+    driver = FakeDriver(following=[("a", "A")], profiles={"a": Gone()})
+    client, ctx = client_factory(driver)
+    await client.post("/api/scan/start", json={"rescan": False})
+    assert ctx.runner.is_running()
+    for url in ("/api/open/someone", "/api/open_terms"):
+        r = await client.post(url)
+        assert (r.status_code, r.json()["error"]) == (409, "busy")
+    await ctx.runner.wait()
+    assert not [c for c in driver.calls if c[0] in ("open", "open_url")]
+    assert (await client.post("/api/open/someone")).status_code == 200
 
 
 async def test_after_a_stopped_rescan_only_accounts_on_the_review_screen_are_unfollowed(
